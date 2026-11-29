@@ -80,6 +80,16 @@ function sameEntries(a: IndexEntry[], b: IndexEntry[]) {
 	);
 }
 
+type PendingRelease = { handler: () => void; timer: number };
+
+function cancelPendingRelease(ref: RefObject<PendingRelease | null>) {
+	const pending = ref.current;
+	if (!pending) return;
+	window.removeEventListener("scrollend", pending.handler);
+	window.clearTimeout(pending.timer);
+	ref.current = null;
+}
+
 function ConfigIndex({
 	containerRef,
 	pendingSectionIds,
@@ -90,7 +100,7 @@ function ConfigIndex({
 	const [entries, setEntries] = useState<IndexEntry[]>([]);
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const scrollingToRef = useRef(false);
-	const releaseTimerRef = useRef<number | undefined>(undefined);
+	const pendingReleaseRef = useRef<PendingRelease | null>(null);
 
 	// Read sections from the DOM so conditionally rendered ones (Placement vs
 	// Replicas, Serverless) are listed only when present, in render order.
@@ -109,14 +119,27 @@ function ConfigIndex({
 
 		read();
 		const observer = new MutationObserver(read);
-		observer.observe(container, { childList: true });
+		// A section can also change identity in place (ReplicasSection swaps
+		// Replicas <-> Placement when the service flips stateful), so watch the
+		// attributes the index reads, not just additions/removals.
+		observer.observe(container, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			attributeFilter: ["id", "data-config-title"],
+		});
 		return () => observer.disconnect();
 	}, [containerRef]);
 
 	// Sections render client-side after the service loads, so the browser's own
 	// hash navigation has already run against an empty page.
 	useEffect(() => {
-		const id = decodeURIComponent(window.location.hash.slice(1));
+		let id: string;
+		try {
+			id = decodeURIComponent(window.location.hash.slice(1));
+		} catch {
+			return;
+		}
 		if (id) document.getElementById(id)?.scrollIntoView();
 	}, []);
 
@@ -156,7 +179,7 @@ function ConfigIndex({
 		};
 	}, [entries]);
 
-	useEffect(() => () => window.clearTimeout(releaseTimerRef.current), []);
+	useEffect(() => () => cancelPendingRelease(pendingReleaseRef), []);
 
 	const handleClick = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
 		const el = document.getElementById(id);
@@ -168,12 +191,17 @@ function ConfigIndex({
 		// section near the bottom).
 		scrollingToRef.current = true;
 		setActiveId(id);
-		const release = () => {
+		cancelPendingRelease(pendingReleaseRef);
+		const handler = () => {
+			cancelPendingRelease(pendingReleaseRef);
 			scrollingToRef.current = false;
 		};
-		window.clearTimeout(releaseTimerRef.current);
-		window.addEventListener("scrollend", release, { once: true });
-		releaseTimerRef.current = window.setTimeout(release, 1000);
+		window.addEventListener("scrollend", handler);
+		pendingReleaseRef.current = {
+			handler,
+			// Fallback for clicks that don't scroll and browsers without scrollend.
+			timer: window.setTimeout(handler, 1000),
+		};
 
 		el.scrollIntoView({ behavior: "smooth", block: "start" });
 		window.history.replaceState(null, "", `#${id}`);

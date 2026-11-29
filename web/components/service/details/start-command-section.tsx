@@ -49,11 +49,11 @@ export const StartCommandSection = memo(function StartCommandSection({
 		<ConfigSection id="start-command" title="Start Command">
 			<div className="space-y-4">
 				<div className="space-y-2">
-					<label htmlFor="start-command" className="text-sm font-medium">
+					<label htmlFor="start-command-input" className="text-sm font-medium">
 						Command
 					</label>
 					<Input
-						id="start-command"
+						id="start-command-input"
 						placeholder="npm run start"
 						value={command}
 						onChange={(e) => setCommand(e.target.value)}
