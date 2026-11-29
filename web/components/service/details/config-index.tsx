@@ -80,16 +80,6 @@ function sameEntries(a: IndexEntry[], b: IndexEntry[]) {
 	);
 }
 
-type PendingRelease = { handler: () => void; timer: number };
-
-function cancelPendingRelease(ref: RefObject<PendingRelease | null>) {
-	const pending = ref.current;
-	if (!pending) return;
-	window.removeEventListener("scrollend", pending.handler);
-	window.clearTimeout(pending.timer);
-	ref.current = null;
-}
-
 function ConfigIndex({
 	containerRef,
 	pendingSectionIds,
@@ -100,7 +90,7 @@ function ConfigIndex({
 	const [entries, setEntries] = useState<IndexEntry[]>([]);
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const scrollingToRef = useRef(false);
-	const pendingReleaseRef = useRef<PendingRelease | null>(null);
+	const [scrollRequest, setScrollRequest] = useState(0);
 
 	// Read sections from the DOM so conditionally rendered ones (Placement vs
 	// Replicas, Serverless) are listed only when present, in render order.
@@ -179,29 +169,31 @@ function ConfigIndex({
 		};
 	}, [entries]);
 
-	useEffect(() => () => cancelPendingRelease(pendingReleaseRef), []);
+	// Pin the clicked entry while smooth-scrolling, otherwise the highlight
+	// walks through every section in between (or never reaches a short section
+	// near the bottom). Each click re-runs this, dropping the previous listener.
+	useEffect(() => {
+		if (scrollRequest === 0) return;
+		const release = () => {
+			scrollingToRef.current = false;
+		};
+		window.addEventListener("scrollend", release, { once: true });
+		// Fallback for clicks that don't scroll and browsers without scrollend.
+		const timer = window.setTimeout(release, 1000);
+		return () => {
+			window.removeEventListener("scrollend", release);
+			window.clearTimeout(timer);
+		};
+	}, [scrollRequest]);
 
 	const handleClick = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
 		const el = document.getElementById(id);
 		if (!el) return;
 		event.preventDefault();
 
-		// Pin the clicked entry while smooth-scrolling, otherwise the highlight
-		// walks through every section in between (or never reaches a short
-		// section near the bottom).
 		scrollingToRef.current = true;
 		setActiveId(id);
-		cancelPendingRelease(pendingReleaseRef);
-		const handler = () => {
-			cancelPendingRelease(pendingReleaseRef);
-			scrollingToRef.current = false;
-		};
-		window.addEventListener("scrollend", handler);
-		pendingReleaseRef.current = {
-			handler,
-			// Fallback for clicks that don't scroll and browsers without scrollend.
-			timer: window.setTimeout(handler, 1000),
-		};
+		setScrollRequest((n) => n + 1);
 
 		el.scrollIntoView({ behavior: "smooth", block: "start" });
 		window.history.replaceState(null, "", `#${id}`);
