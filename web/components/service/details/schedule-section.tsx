@@ -74,18 +74,17 @@ export const ScheduleSection = memo(function ScheduleSection({
 	};
 
 	return (
-		<ConfigSection
-			title="Deployment Schedule"
-			summary={service.deploymentSchedule || "None"}
-			summaryMuted={!hasSchedule}
-		>
+		<ConfigSection id="deployment-schedule" title="Deployment Schedule">
 			<div className="space-y-4">
 				<div className="space-y-2">
-					<label htmlFor="deployment-schedule" className="text-sm font-medium">
+					<label
+						htmlFor="deployment-schedule-input"
+						className="text-sm font-medium"
+					>
 						Cron Expression
 					</label>
 					<Input
-						id="deployment-schedule"
+						id="deployment-schedule-input"
 						placeholder="0 2 * * * (daily at 2am)"
 						value={schedule}
 						onChange={(e) => setSchedule(e.target.value)}

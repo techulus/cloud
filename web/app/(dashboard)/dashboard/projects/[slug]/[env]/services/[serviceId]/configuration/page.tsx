@@ -8,6 +8,7 @@ import { deleteService, updateServiceName } from "@/actions/projects";
 import { DeleteConfirmationDialog } from "@/components/core/delete-confirmation-dialog";
 import { EditableText } from "@/components/core/editable-text";
 import { LocalDate } from "@/components/core/local-date";
+import { ConfigPageLayout } from "@/components/service/details/config-index";
 import { ConfigSection } from "@/components/service/details/config-section";
 import { CronsSection } from "@/components/service/details/crons-section";
 import { HealthCheckSection } from "@/components/service/details/health-check-section";
@@ -29,6 +30,7 @@ export default function ConfigurationPage() {
 	const { mutate: globalMutate } = useSWRConfig();
 	const {
 		service,
+		pendingChanges,
 		projectSlug,
 		envName,
 		edgeDomain,
@@ -80,58 +82,61 @@ export default function ConfigurationPage() {
 	};
 
 	return (
-		<div className="space-y-6">
-			<div className="divide-y rounded-lg border">
-				<ConfigSection title="Name" summary={service.name}>
-					<div className="space-y-2">
-						<EditableText
-							value={service.name}
-							onChange={handleNameChange}
-							label="Service Name"
-						/>
-						<p className="text-sm text-muted-foreground">
-							The display name used to identify this service. Renaming it does
-							not change its hostname.
-						</p>
-					</div>
-				</ConfigSection>
+		<ConfigPageLayout pendingChanges={pendingChanges}>
+			<ConfigSection id="name" title="Name">
+				<div className="space-y-2">
+					<EditableText
+						value={service.name}
+						onChange={handleNameChange}
+						label="Service Name"
+					/>
+					<p className="text-sm text-muted-foreground">
+						The display name used to identify this service. Renaming it does not
+						change its hostname.
+					</p>
+				</div>
+			</ConfigSection>
 
-				<SourceSection
-					service={service}
-					projectSlug={projectSlug}
-					autoSubdomainDomain={autoSubdomainDomain}
-					onUpdate={handleConfigSave}
-					onPreviewUpdate={onUpdate}
-				/>
+			<SourceSection
+				service={service}
+				projectSlug={projectSlug}
+				autoSubdomainDomain={autoSubdomainDomain}
+				onUpdate={handleConfigSave}
+				onPreviewUpdate={onUpdate}
+			/>
 
-				<ReplicasSection service={service} onUpdate={handleConfigSave} />
+			<ReplicasSection service={service} onUpdate={handleConfigSave} />
 
-				<VolumesSection service={service} onUpdate={handleConfigSave} />
+			<VolumesSection service={service} onUpdate={handleConfigSave} />
 
-				<SecretsSection service={service} onUpdate={handleConfigSave} />
+			<SecretsSection service={service} onUpdate={handleConfigSave} />
 
-				<NetworkingSection
-					service={service}
-					edgeDomain={edgeDomain}
-					autoSubdomainDomain={autoSubdomainDomain}
-					onUpdate={handleConfigSave}
-				/>
+			<NetworkingSection
+				service={service}
+				edgeDomain={edgeDomain}
+				autoSubdomainDomain={autoSubdomainDomain}
+				onUpdate={handleConfigSave}
+			/>
 
-				<HealthCheckSection service={service} onUpdate={handleConfigSave} />
+			<HealthCheckSection service={service} onUpdate={handleConfigSave} />
 
-				<ResourceLimitsSection service={service} onUpdate={handleConfigSave} />
+			<ResourceLimitsSection service={service} onUpdate={handleConfigSave} />
 
-				<ServerlessSection service={service} onUpdate={handleConfigSave} />
+			<ServerlessSection service={service} onUpdate={handleConfigSave} />
 
-				<StartCommandSection service={service} onUpdate={handleConfigSave} />
+			<StartCommandSection service={service} onUpdate={handleConfigSave} />
 
-				<ScheduleSection service={service} onUpdate={handleConfigSave} />
+			<ScheduleSection service={service} onUpdate={handleConfigSave} />
 
-				<CronsSection service={service} />
-			</div>
+			<CronsSection service={service} />
 
-			<div className="rounded-lg border border-destructive/50">
-				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5">
+			<section
+				id="delete-service"
+				data-config-section
+				data-config-title="Delete Service"
+				className="scroll-mt-4 rounded-lg border border-destructive/50"
+			>
+				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
 					<div className="min-w-0">
 						<p className="text-sm font-medium">Delete this service</p>
 						<p className="text-sm text-muted-foreground">
@@ -190,7 +195,7 @@ export default function ConfigurationPage() {
 						onDelete={handleDelete}
 					/>
 				</div>
-			</div>
-		</div>
+			</section>
+		</ConfigPageLayout>
 	);
 }

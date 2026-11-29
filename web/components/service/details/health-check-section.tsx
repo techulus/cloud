@@ -126,11 +126,7 @@ export const HealthCheckSection = memo(function HealthCheckSection({
 	};
 
 	return (
-		<ConfigSection
-			title="Health Check"
-			summary={service.healthCheckCmd || "Not configured"}
-			summaryMuted={!hasHealthCheck}
-		>
+		<ConfigSection id="health-check" title="Health Check">
 			<div className="space-y-4">
 				<div className="space-y-2">
 					<label htmlFor="health-check-command" className="text-sm font-medium">
