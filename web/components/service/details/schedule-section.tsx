@@ -74,11 +74,7 @@ export const ScheduleSection = memo(function ScheduleSection({
 	};
 
 	return (
-		<ConfigSection
-			title="Deployment Schedule"
-			summary={service.deploymentSchedule || "None"}
-			summaryMuted={!hasSchedule}
-		>
+		<ConfigSection id="deployment-schedule" title="Deployment Schedule">
 			<div className="space-y-4">
 				<div className="space-y-2">
 					<label htmlFor="deployment-schedule" className="text-sm font-medium">

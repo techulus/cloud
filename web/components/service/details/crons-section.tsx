@@ -95,11 +95,7 @@ export const CronsSection = memo(function CronsSection({
 	};
 
 	return (
-		<ConfigSection
-			title="Crons"
-			summary={crons.length > 0 ? `${crons.length}` : "None"}
-			summaryMuted={crons.length === 0}
-		>
+		<ConfigSection id="crons" title="Crons">
 			<div className="space-y-4">
 				<p className="text-sm text-muted-foreground">
 					Cron schedules are configured in{" "}

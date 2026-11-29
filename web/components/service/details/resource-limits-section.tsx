@@ -147,15 +147,7 @@ export const ResourceLimitsSection = memo(function ResourceLimitsSection({
 	};
 
 	return (
-		<ConfigSection
-			title="Resource Limits"
-			summary={
-				hasLimits
-					? `${service.resourceCpuLimit ?? "?"} CPU · ${service.resourceMemoryLimitMb ?? "?"} MB`
-					: "No limit"
-			}
-			summaryMuted={!hasLimits}
-		>
+		<ConfigSection id="resource-limits" title="Resource Limits">
 			<div className="space-y-4">
 				<div className="space-y-2">
 					<label

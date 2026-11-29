@@ -178,20 +178,8 @@ export const SecretsSection = memo(function SecretsSection({
 		}
 	};
 
-	const secretCount = secrets?.length ?? 0;
-
 	return (
-		<ConfigSection
-			title="Environment Variables"
-			summary={
-				isLoading
-					? "…"
-					: secretCount > 0
-						? `${secretCount} variable${secretCount !== 1 ? "s" : ""}`
-						: "None"
-			}
-			summaryMuted={isLoading || secretCount === 0}
-		>
+		<ConfigSection id="environment-variables" title="Environment Variables">
 			<div className="space-y-4">
 				{isLoading ? (
 					<div className="text-sm text-muted-foreground">Loading...</div>

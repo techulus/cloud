@@ -46,11 +46,7 @@ export const StartCommandSection = memo(function StartCommandSection({
 	};
 
 	return (
-		<ConfigSection
-			title="Start Command"
-			summary={service.startCommand || "Default"}
-			summaryMuted={!hasStartCommand}
-		>
+		<ConfigSection id="start-command" title="Start Command">
 			<div className="space-y-4">
 				<div className="space-y-2">
 					<label htmlFor="start-command" className="text-sm font-medium">

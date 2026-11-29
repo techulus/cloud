@@ -136,10 +136,7 @@ export const SourceSection = memo(function SourceSection({
 		const repoPath = service.githubRepoUrl.replace("https://github.com/", "");
 
 		return (
-			<ConfigSection
-				title="Source"
-				summary={`${repoPath}@${service.githubBranch || "main"}`}
-			>
+			<ConfigSection id="source" title="Source">
 				<div>
 					{isEditing ? (
 						<div className="space-y-4">
@@ -245,7 +242,7 @@ export const SourceSection = memo(function SourceSection({
 	}
 
 	return (
-		<ConfigSection title="Source" summary={service.image}>
+		<ConfigSection id="source" title="Source">
 			<div>
 				{isEditing && editMode === "image" ? (
 					<div className="space-y-4">
