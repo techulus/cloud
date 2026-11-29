@@ -330,13 +330,7 @@ export const ReplicasSection = memo(function ReplicasSection({
 
 	if (service.stateful) {
 		return (
-			<ConfigSection
-				title="Placement"
-				summary={
-					service.lockedServer?.name || service.lockedServerId || "Not placed"
-				}
-				summaryMuted={!service.lockedServerId}
-			>
+			<ConfigSection id="placement" title="Placement">
 				<div className="space-y-4">
 					{isLoading ? (
 						<div className="flex justify-center py-4">
@@ -440,11 +434,7 @@ export const ReplicasSection = memo(function ReplicasSection({
 	}
 
 	return (
-		<ConfigSection
-			title="Replicas"
-			summary={`${service.placementMode === "automatic" ? "Automatic" : "Manual"} · ${service.autoscalingEnabled ? `${service.autoscalingMinReplicas}-${service.autoscalingMaxReplicas} autoscaled` : `${service.replicas} fixed`}`}
-			summaryMuted={service.replicas === 0}
-		>
+		<ConfigSection id="replicas" title="Replicas">
 			<div className="space-y-4">
 				<Tabs value={placementMode} onValueChange={handleModeChange}>
 					<TabsList className="w-fit" aria-label="Placement mode">

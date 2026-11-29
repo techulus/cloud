@@ -53,15 +53,7 @@ export const VolumesSection = memo(function VolumesSection({
 	};
 
 	return (
-		<ConfigSection
-			title="Volumes"
-			summary={
-				volumes.length > 0
-					? `${volumes.length} volume${volumes.length !== 1 ? "s" : ""}`
-					: "None"
-			}
-			summaryMuted={volumes.length === 0}
-		>
+		<ConfigSection id="volumes" title="Volumes">
 			<div className="space-y-4">
 				{service.lockedServerId && (
 					<div className="flex items-center gap-2 text-sm text-muted-foreground">

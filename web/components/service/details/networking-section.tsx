@@ -89,9 +89,6 @@ export const NetworkingSection = memo(function NetworkingSection({
 	const httpPorts = service.ports.filter(
 		(p) => !p.protocol || p.protocol === "http",
 	);
-	const tcpUdpPorts = service.ports.filter(
-		(p) => p.protocol === "tcp" || p.protocol === "udp",
-	);
 
 	const handleHostnameChange = async (newHostname: string) => {
 		const result = await updateServiceHostname(service.id, newHostname);
@@ -176,19 +173,7 @@ export const NetworkingSection = memo(function NetworkingSection({
 	};
 
 	return (
-		<ConfigSection
-			title="Networking"
-			keepMounted
-			summary={
-				service.ports.length > 0
-					? [
-							...httpPorts.map((p) => `${p.port}/http`),
-							...tcpUdpPorts.map((p) => `${p.port}/${p.protocol}`),
-						].join(", ")
-					: "None"
-			}
-			summaryMuted={service.ports.length === 0}
-		>
+		<ConfigSection id="networking" title="Networking">
 			<div className="space-y-6">
 				<div className="space-y-4">
 					<div>

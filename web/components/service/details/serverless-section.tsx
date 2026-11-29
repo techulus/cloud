@@ -28,12 +28,7 @@ export const ServerlessSection = memo(function ServerlessSection(
 	const settingsKey = `${service.id}:${service.serverlessEnabled}:${service.serverlessSleepAfterSeconds}:${service.serverlessWakeTimeoutSeconds}`;
 
 	return (
-		<ConfigSection
-			title="Serverless"
-			summary={service.serverlessEnabled ? "Enabled" : "Off"}
-			summaryMuted={!service.serverlessEnabled}
-			keepMounted
-		>
+		<ConfigSection id="serverless" title="Serverless">
 			<ServerlessSectionEditor key={settingsKey} {...props} />
 		</ConfigSection>
 	);
