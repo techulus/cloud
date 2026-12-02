@@ -115,5 +115,11 @@
       "github": "https://github.com/techulus/cloud"
     }
   },
-  "description": "Simple, Scalable Container Deployment"
+  "description": "Simple, Scalable Container Deployment",
+  "redirects": [
+    {
+      "source": "/agent",
+      "destination": "/agents/introduction"
+    }
+  ]
 }
