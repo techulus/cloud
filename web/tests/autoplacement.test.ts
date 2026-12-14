@@ -60,11 +60,13 @@ describe("automatic placement eligibility diagnostics", () => {
 		status: "online",
 		wireguardIp: "10.0.0.2",
 		isProxy: false,
+		maintenanceMode: false,
 	};
 
 	it.each([
 		[{ ...eligible, status: "offline" }, "status is offline"],
 		[{ ...eligible, wireguardIp: null }, "WireGuard is not configured"],
+		[{ ...eligible, maintenanceMode: true }, "in maintenance mode"],
 	])("reports why a server is ineligible", (server, reason) => {
 		expect(automaticPlacementIneligibilityReason(server)).toBe(reason);
 	});

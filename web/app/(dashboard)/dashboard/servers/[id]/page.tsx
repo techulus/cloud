@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { AgentUpdateNudge } from "@/components/server/agent-update-nudge";
 import { ServerDetailsOverview } from "@/components/server/server-details-overview";
+import { ServerMaintenance } from "@/components/server/server-maintenance";
 import { ServerServices } from "@/components/server/server-services";
 import {
 	Card,
@@ -88,6 +89,7 @@ export default async function ServerDetailPage({
 						name: server.name,
 						status: server.status,
 						isProxy: server.isProxy,
+						maintenanceMode: server.maintenanceMode,
 						publicIp: server.publicIp,
 						privateIp: server.privateIp,
 						wireguardIp: server.wireguardIp,
@@ -115,6 +117,16 @@ export default async function ServerDetailPage({
 					/>
 				)}
 			</div>
+
+			{!isUnregistered && (
+				<div className="mx-auto max-w-5xl">
+					<ServerMaintenance
+						serverId={id}
+						maintenanceMode={server.maintenanceMode}
+						offloadRunning={server.offloadStatus === "running"}
+					/>
+				</div>
+			)}
 
 			<div className="mx-auto max-w-5xl">
 				<ServerServices serverId={id} />

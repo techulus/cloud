@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, ne, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { db } from "@/db";
@@ -64,6 +64,34 @@ export async function updateServerName(id: string, name: string) {
 		}
 		throw error;
 	}
+}
+
+export async function setServerMaintenance(id: string, enabled: boolean) {
+	await requireDeveloperRole();
+	const updated = await db
+		.update(servers)
+		.set({ maintenanceMode: enabled })
+		.where(
+			and(
+				eq(servers.id, id),
+				enabled
+					? undefined
+					: or(
+							isNull(servers.offloadStatus),
+							ne(servers.offloadStatus, "running"),
+						),
+			),
+		)
+		.returning({ id: servers.id });
+	if (updated.length === 0) {
+		throw new Error(
+			enabled
+				? "Server not found"
+				: "Cannot leave maintenance mode while workloads are being offloaded",
+		);
+	}
+	revalidatePath("/dashboard/servers");
+	revalidatePath(`/dashboard/servers/${id}`);
 }
 
 export async function upgradeAgent(serverId: string, targetVersion: string) {

@@ -20,6 +20,7 @@ export async function GET() {
 			wireguardIp: servers.wireguardIp,
 			publicIp: servers.publicIp,
 			isProxy: servers.isProxy,
+			maintenanceMode: servers.maintenanceMode,
 			resourcesCpu: servers.resourcesCpu,
 			resourcesMemory: servers.resourcesMemory,
 			resourcesDisk: servers.resourcesDisk,

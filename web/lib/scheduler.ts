@@ -322,6 +322,7 @@ export async function rebalanceAutomaticServices(
 				and(
 					eq(servers.status, "online"),
 					isNotNull(servers.wireguardIp),
+					eq(servers.maintenanceMode, false),
 					...(spec.serverless.enabled ? [eq(servers.isProxy, true)] : []),
 				),
 			);
@@ -402,6 +403,7 @@ export async function recoverInvalidAutomaticPlacements(
 			serverStatus: servers.status,
 			serverWireguardIp: servers.wireguardIp,
 			serverIsProxy: servers.isProxy,
+			serverMaintenanceMode: servers.maintenanceMode,
 			lastRecoveryAttemptAt: services.lastAutomaticRecoveryAttemptAt,
 		})
 		.from(deployments)
@@ -467,6 +469,7 @@ export async function recoverInvalidAutomaticPlacements(
 				(deployment) =>
 					deployment.serverStatus !== "online" ||
 					!deployment.serverWireguardIp ||
+					deployment.serverMaintenanceMode ||
 					(specification.serverless.enabled && !deployment.serverIsProxy),
 			);
 			if (!hasInvalidPlacement) continue;

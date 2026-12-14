@@ -33,6 +33,7 @@ type ServerWithResources = Pick<
 	| "name"
 	| "status"
 	| "isProxy"
+	| "maintenanceMode"
 	| "resourcesCpu"
 	| "resourcesMemory"
 	| "resourcesDisk"
@@ -126,9 +127,14 @@ export function ServerList({
 								>
 									{server.name}
 								</SummaryCardTitle>
-								{server.isProxy && (
+								{(server.isProxy || server.maintenanceMode) && (
 									<span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:text-[11px]">
-										proxy
+										{[
+											server.isProxy && "proxy",
+											server.maintenanceMode && "maintenance",
+										]
+											.filter(Boolean)
+											.join(" · ")}
 									</span>
 								)}
 							</div>
