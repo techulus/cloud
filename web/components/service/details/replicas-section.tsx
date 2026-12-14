@@ -25,20 +25,23 @@ import { fetcher as fetchJson } from "@/lib/fetcher";
 
 type ServerInfo = Pick<
 	ServerType,
-	"id" | "name" | "isProxy" | "status" | "wireguardIp"
+	"id" | "name" | "isProxy" | "status" | "wireguardIp" | "maintenanceMode"
 >;
 type PlacementMode = "manual" | "automatic";
 type ReplicaManagement = "fixed" | "autoscaled";
 
 const fetcher = async (url: string): Promise<ServerInfo[]> => {
 	const servers = await fetchJson<ServerInfo[]>(url);
-	return servers.map(({ id, name, isProxy, status, wireguardIp }) => ({
-		id,
-		name,
-		isProxy,
-		status,
-		wireguardIp,
-	}));
+	return servers.map(
+		({ id, name, isProxy, status, wireguardIp, maintenanceMode }) => ({
+			id,
+			name,
+			isProxy,
+			status,
+			wireguardIp,
+			maintenanceMode,
+		}),
+	);
 };
 
 const SERVERS_URL = "/api/servers";
@@ -305,13 +308,18 @@ export const ReplicasSection = memo(function ReplicasSection({
 			: 0
 		: Object.values(localReplicas).reduce((sum, n) => sum + n, 0);
 	const formatServerRole = (server: ServerInfo) =>
-		server.isProxy ? "Proxy node" : "Worker node";
+		`${server.isProxy ? "Proxy node" : "Worker node"}${
+			server.maintenanceMode ? " · Maintenance" : ""
+		}`;
 	const workerUnavailableReason = service.serverlessEnabled
 		? "Disable serverless before deploying to worker nodes"
 		: null;
 	const manualServerUnavailableReason = (server: ServerInfo) => {
 		if (server.status !== "online" || !server.wireguardIp) {
 			return "Server must be online and configured before placement";
+		}
+		if (server.maintenanceMode) {
+			return "Server is in maintenance mode";
 		}
 		return service.serverlessEnabled && !server.isProxy
 			? workerUnavailableReason

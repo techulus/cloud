@@ -70,13 +70,16 @@ export async function selectBuildServerForRevision(
 				.where(
 					and(
 						eq(servers.status, "online"),
+						eq(servers.maintenanceMode, false),
 						inArray(servers.id, allowedBuildServerIds),
 					),
 				)
 		: await db
 				.select({ id: servers.id, meta: servers.meta })
 				.from(servers)
-				.where(eq(servers.status, "online"));
+				.where(
+					and(eq(servers.status, "online"), eq(servers.maintenanceMode, false)),
+				);
 	const matchingServers = onlineServers.filter(
 		(server) => server.meta?.arch === arch,
 	);

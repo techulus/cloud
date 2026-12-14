@@ -13,6 +13,7 @@ type ServerHeaderProps = {
 		name: string;
 		status: "pending" | "online" | "offline" | "unknown";
 		isProxy: boolean;
+		maintenanceMode: boolean;
 		lastHeartbeat: Date | null;
 	};
 };
@@ -43,6 +44,7 @@ export function ServerHeader({ server }: ServerHeaderProps) {
 			/>
 			<StatusIndicator status={server.status} />
 			{server.isProxy && <Badge variant="secondary">Proxy</Badge>}
+			{server.maintenanceMode && <Badge variant="outline">Maintenance</Badge>}
 		</div>
 	);
 }

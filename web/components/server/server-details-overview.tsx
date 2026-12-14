@@ -36,6 +36,7 @@ type ServerOverview = Pick<
 	| "name"
 	| "status"
 	| "isProxy"
+	| "maintenanceMode"
 	| "publicIp"
 	| "privateIp"
 	| "wireguardIp"
