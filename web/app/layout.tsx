@@ -10,12 +10,6 @@ const inter = localFont({
 	weight: "100 900",
 });
 
-const ioskeleyMono = localFont({
-	src: "./fonts/IoskeleyMono-Regular.woff2",
-	variable: "--font-ioskeley-mono",
-	weight: "400",
-});
-
 export const metadata: Metadata = {
 	title: "Techulus Cloud",
 	description: "Stateless container deployment platform",
@@ -42,9 +36,7 @@ export default function RootLayout({
 }>) {
 	return (
 		<html lang="en" suppressHydrationWarning>
-			<body
-				className={`${inter.variable} ${ioskeleyMono.variable} font-sans antialiased`}
-			>
+			<body className={`${inter.variable} font-sans antialiased`}>
 				<ThemeProvider>
 					<NuqsAdapter>{children}</NuqsAdapter>
 				</ThemeProvider>
