@@ -44,7 +44,7 @@ export function ServerHeader({ server }: ServerHeaderProps) {
 			/>
 			<StatusIndicator status={server.status} />
 			{server.isProxy && <Badge variant="secondary">Proxy</Badge>}
-			{server.maintenanceMode && <Badge variant="outline">Maintenance</Badge>}
+			{server.maintenanceMode && <Badge variant="warning">Maintenance</Badge>}
 		</div>
 	);
 }
