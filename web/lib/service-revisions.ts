@@ -18,6 +18,7 @@ import type { ServiceRevisionActor } from "@/lib/service-revision-actor";
 import { parseServiceRevisionSpec } from "@/lib/service-revision-changes";
 import {
 	buildServiceRevisionSpec,
+	movePlacements,
 	type ServiceRevisionSource,
 	type ServiceRevisionSpec,
 	type ServiceRevisionSpecOverrides,
@@ -427,6 +428,113 @@ export async function cloneActiveRevisionAndQueueSystemRollout(
 			currentStage: "queued",
 		});
 		return { rolloutId, created: true };
+	});
+}
+
+/**
+ * Queue a rollout of the deployed revision with one server's replicas moved to
+ * another. Pending configuration changes are not deployed.
+ */
+export async function queueServicePlacementMove(input: {
+	rolloutId: string;
+	serviceId: string;
+	sourceServerId: string;
+	targetServerId: string;
+	actor: ServiceRevisionActor | null;
+}): Promise<"queued" | "busy" | "not_on_source"> {
+	const { rolloutId, serviceId, sourceServerId, targetServerId } = input;
+	return db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${serviceId}))`);
+		const existing = await tx
+			.select({ id: rollouts.id })
+			.from(rollouts)
+			.where(eq(rollouts.id, rolloutId))
+			.then((rows) => rows[0]);
+		if (existing) return "queued";
+		const pending = await tx
+			.select({ id: rollouts.id })
+			.from(rollouts)
+			.where(
+				and(
+					eq(rollouts.serviceId, serviceId),
+					inArray(rollouts.status, ["queued", "in_progress"]),
+				),
+			)
+			.limit(1)
+			.then((rows) => rows[0]);
+		if (pending) return "busy";
+
+		const active = await tx
+			.select({ specification: serviceRevisions.specification })
+			.from(serviceRevisions)
+			.innerJoin(
+				deployments,
+				eq(deployments.serviceRevisionId, serviceRevisions.id),
+			)
+			.innerJoin(services, eq(services.id, serviceRevisions.serviceId))
+			.where(
+				and(
+					eq(serviceRevisions.serviceId, serviceId),
+					isNull(services.deletedAt),
+					inArray(deployments.runtimeDesiredState, ["running", "stopped"]),
+					eq(deployments.trafficState, "active"),
+				),
+			)
+			.orderBy(desc(deployments.createdAt), desc(deployments.id))
+			.limit(1)
+			.then((rows) => rows[0]);
+		if (!active) throw new Error("Service has no active deployment");
+		const specification = parseServiceRevisionSpec(active.specification);
+		if (
+			!specification.placements.some(
+				(placement) => placement.serverId === sourceServerId,
+			)
+		) {
+			return "not_on_source";
+		}
+
+		const configured = await tx
+			.select({
+				serverId: serviceReplicas.serverId,
+				count: serviceReplicas.count,
+			})
+			.from(serviceReplicas)
+			.where(eq(serviceReplicas.serviceId, serviceId));
+		if (configured.some((replica) => replica.serverId === sourceServerId)) {
+			await tx
+				.delete(serviceReplicas)
+				.where(eq(serviceReplicas.serviceId, serviceId));
+			await tx
+				.insert(serviceReplicas)
+				.values(
+					movePlacements(configured, sourceServerId, targetServerId).map(
+						(placement) => ({ id: randomUUID(), serviceId, ...placement }),
+					),
+				);
+		}
+
+		const revisionId = randomUUID();
+		await tx.insert(serviceRevisions).values({
+			id: revisionId,
+			serviceId,
+			specification: {
+				...specification,
+				placements: movePlacements(
+					specification.placements,
+					sourceServerId,
+					targetServerId,
+				),
+			},
+			actor: input.actor,
+		});
+		await tx.insert(rollouts).values({
+			id: rolloutId,
+			serviceId,
+			serviceRevisionId: revisionId,
+			status: "queued",
+			currentStage: "queued",
+		});
+		return "queued";
 	});
 }
 

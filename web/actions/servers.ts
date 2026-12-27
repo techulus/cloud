@@ -1,14 +1,17 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
-import { and, eq, isNull, ne, or } from "drizzle-orm";
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { db } from "@/db";
 import { servers } from "@/db/schema";
 import { enqueueAgentUpgrade } from "@/lib/agent-upgrades";
 import { requireDeveloperRole, verifyDeleteConfirmation } from "@/lib/auth";
+import { inngest } from "@/lib/inngest/client";
+import { inngestEvents } from "@/lib/inngest/events";
 import { nameSchema } from "@/lib/schemas";
+import { getOffloadServices } from "@/lib/server-offload";
 import type { DeleteConfirmation } from "@/lib/two-factor";
 import { getZodErrorMessage } from "@/lib/utils";
 
@@ -70,7 +73,17 @@ export async function setServerMaintenance(id: string, enabled: boolean) {
 	await requireDeveloperRole();
 	const updated = await db
 		.update(servers)
-		.set({ maintenanceMode: enabled })
+		.set({
+			maintenanceMode: enabled,
+			...(enabled
+				? {}
+				: {
+						offloadStatus: null,
+						offloadTargetServerId: null,
+						offloadError: null,
+						offloadStartedAt: null,
+					}),
+		})
 		.where(
 			and(
 				eq(servers.id, id),
@@ -92,6 +105,81 @@ export async function setServerMaintenance(id: string, enabled: boolean) {
 	}
 	revalidatePath("/dashboard/servers");
 	revalidatePath(`/dashboard/servers/${id}`);
+}
+
+export async function getServerOffloadServices(
+	sourceServerId: string,
+	targetServerId: string | null,
+) {
+	await requireDeveloperRole();
+	return getOffloadServices(sourceServerId, targetServerId);
+}
+
+export async function startServerOffload(
+	sourceServerId: string,
+	targetServerId: string,
+) {
+	const session = await requireDeveloperRole();
+	const services = await getOffloadServices(sourceServerId, targetServerId);
+	if (
+		!services.some(
+			(service) => service.kind !== "automatic" && !service.blocker,
+		)
+	) {
+		throw new Error("No services can be moved to this server");
+	}
+
+	const started = await db
+		.update(servers)
+		.set({
+			maintenanceMode: true,
+			offloadStatus: "running",
+			offloadTargetServerId: targetServerId,
+			offloadError: null,
+			offloadStartedAt: sql`now()`,
+		})
+		.where(
+			and(
+				eq(servers.id, sourceServerId),
+				or(isNull(servers.offloadStatus), ne(servers.offloadStatus, "running")),
+			),
+		)
+		.returning({ id: servers.id });
+	if (started.length === 0) {
+		throw new Error("Services are already being moved off this server");
+	}
+
+	const offloadId = randomUUID();
+	try {
+		await inngest.send(
+			inngestEvents.serverOffloadStarted.create(
+				{
+					offloadId,
+					sourceServerId,
+					targetServerId,
+					actor: session
+						? {
+								type: "user",
+								userId: session.user.id,
+								name: session.user.name,
+							}
+						: { type: "system" },
+				},
+				{ id: `server-offload-${offloadId}` },
+			),
+		);
+	} catch (error) {
+		await db
+			.update(servers)
+			.set({
+				offloadStatus: "failed",
+				offloadError: "Could not start moving services",
+			})
+			.where(eq(servers.id, sourceServerId));
+		throw error;
+	}
+	revalidatePath("/dashboard/servers");
+	revalidatePath(`/dashboard/servers/${sourceServerId}`);
 }
 
 export async function upgradeAgent(serverId: string, targetVersion: string) {

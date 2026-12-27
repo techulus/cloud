@@ -243,7 +243,7 @@ export const migrationWorkflow = inngest.createFunction(
 			return { status: "failed", reason: "backup_failed" };
 		}
 
-		await step.run("restore-volumes", async () => {
+		const restoresQueued = await step.run("restore-volumes", async () => {
 			await db
 				.update(services)
 				.set({ migrationStatus: "restoring" })
@@ -255,14 +255,19 @@ export const migrationWorkflow = inngest.createFunction(
 				.where(
 					and(
 						eq(volumeBackups.serviceId, serviceId),
-						eq(volumeBackups.isMigrationBackup, true),
+						// Older migrations leave backups behind; restoring those would
+						// overwrite current data.
+						inArray(volumeBackups.id, backupIds),
 						eq(volumeBackups.status, "completed"),
 					),
 				);
+			const restorable = backups.flatMap(
+				({ storagePath, checksum, ...rest }) =>
+					storagePath && checksum ? [{ ...rest, storagePath, checksum }] : [],
+			);
+			if (restorable.length !== backupIds.length) return false;
 
-			for (const backup of backups) {
-				if (!backup.storagePath || !backup.checksum) continue;
-
+			for (const backup of restorable) {
 				await enqueueWork(targetServerId, "restore_volume", {
 					backupId: backup.id,
 					serviceId,
@@ -280,7 +285,18 @@ export const migrationWorkflow = inngest.createFunction(
 					},
 				});
 			}
+			return true;
 		});
+		if (!restoresQueued) {
+			await step.run("handle-incomplete-backups", async () => {
+				await markMigrationFailed(
+					serviceId,
+					"backup_incomplete",
+					"A volume backup is missing its archive or checksum",
+				);
+			});
+			return { status: "failed", reason: "backup_incomplete" };
+		}
 
 		const restoreResults = await Promise.all(
 			backupIds.map((backupId) =>
