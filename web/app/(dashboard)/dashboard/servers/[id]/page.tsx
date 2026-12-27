@@ -122,6 +122,7 @@ export default async function ServerDetailPage({
 				<div className="mx-auto max-w-5xl">
 					<ServerMaintenance
 						serverId={id}
+						serverName={server.name}
 						maintenanceMode={server.maintenanceMode}
 						offloadRunning={server.offloadStatus === "running"}
 					/>
