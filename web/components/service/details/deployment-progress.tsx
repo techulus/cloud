@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { cancelBuild } from "@/actions/builds";
 import { cancelMigration } from "@/actions/migrations";
 import { abortRollout } from "@/actions/projects";
 import { Button } from "@/components/ui/button";
@@ -203,6 +204,7 @@ export const DeploymentProgress = memo(function DeploymentProgress({
 }: DeploymentProgressProps) {
 	const router = useRouter();
 	const [isAborting, setIsAborting] = useState(false);
+	const [isCancellingBuild, setIsCancellingBuild] = useState(false);
 	const [isCancellingMigration, setIsCancellingMigration] = useState(false);
 
 	const barState = useMemo(
@@ -243,10 +245,34 @@ export const DeploymentProgress = memo(function DeploymentProgress({
 	const handleAbort = async () => {
 		setIsAborting(true);
 		try {
-			await abortRollout(service.id);
+			const result = await abortRollout(service.id);
+			if (!result.success) {
+				throw new Error(result.error);
+			}
+			if (barState.mode === "deploying") {
+				toastShownForRolloutRef.current = barState.rolloutId;
+			}
+			toast.success("Deployment aborted");
 			onUpdate();
+		} catch (e) {
+			toast.error(
+				e instanceof Error ? e.message : "Failed to abort deployment",
+			);
 		} finally {
 			setIsAborting(false);
+		}
+	};
+
+	const handleCancelBuild = async (buildId: string) => {
+		setIsCancellingBuild(true);
+		try {
+			await cancelBuild(buildId);
+			toast.success("Build cancelled");
+			onUpdate();
+		} catch (e) {
+			toast.error(e instanceof Error ? e.message : "Failed to cancel build");
+		} finally {
+			setIsCancellingBuild(false);
 		}
 	};
 
@@ -287,17 +313,27 @@ export const DeploymentProgress = memo(function DeploymentProgress({
 							{BUILD_STATUS_LABELS[barState.buildStatus] || "Building"}
 						</span>
 					</div>
-					<Button
-						variant="outline"
-						size="sm"
-						onClick={() =>
-							router.push(
-								`/dashboard/projects/${projectSlug}/${envName}/services/${service.id}/builds/${barState.buildId}`,
-							)
-						}
-					>
-						View Logs
-					</Button>
+					<div className="flex items-center gap-2">
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() =>
+								router.push(
+									`/dashboard/projects/${projectSlug}/${envName}/services/${service.id}/builds/${barState.buildId}`,
+								)
+							}
+						>
+							View Logs
+						</Button>
+						<Button
+							variant="destructive"
+							size="sm"
+							onClick={() => handleCancelBuild(barState.buildId)}
+							disabled={isCancellingBuild}
+						>
+							{isCancellingBuild ? <Spinner /> : "Cancel"}
+						</Button>
+					</div>
 				</div>
 			</div>
 		);

@@ -37,7 +37,8 @@ export async function cancelBuild(buildId: string) {
 		.set({ status: "cancelled", completedAt: new Date() })
 		.where(
 			and(
-				eq(builds.id, buildId),
+				eq(builds.serviceId, build.serviceId),
+				eq(builds.buildGroupId, build.buildGroupId),
 				inArray(builds.status, [
 					"pending",
 					"claimed",
@@ -47,9 +48,8 @@ export async function cancelBuild(buildId: string) {
 				]),
 			),
 		)
-		.returning({ id: builds.id })
-		.then((rows) => rows[0]);
-	if (!cancelled) {
+		.returning({ id: builds.id });
+	if (cancelled.length === 0) {
 		const current = await db
 			.select({ status: builds.status })
 			.from(builds)
