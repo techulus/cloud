@@ -163,6 +163,7 @@ describe("revision rollout idempotency", () => {
 			"service-1",
 			{ type: "system" },
 			"revision-active",
+			undefined,
 		);
 	});
 
@@ -198,6 +199,7 @@ describe("revision rollout idempotency", () => {
 			"service-1",
 			"scheduled",
 			{ type: "system" },
+			undefined,
 		);
 		expect(mocks.createRolloutWithServiceRevision).not.toHaveBeenCalled();
 	});
@@ -241,6 +243,7 @@ describe("revision rollout idempotency", () => {
 		expect(mocks.createRolloutWithServiceRevision).toHaveBeenCalledWith(
 			"service-1",
 			{ type: "system" },
+			undefined,
 			undefined,
 		);
 	});

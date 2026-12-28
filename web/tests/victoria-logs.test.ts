@@ -357,6 +357,32 @@ describe("VictoriaLogs queries", () => {
 		}
 	});
 
+	it("keeps the newest rollout logs when the limit cuts them off", async () => {
+		const { queryLogsByRollout } = await loadVictoriaLogs();
+		let url = new URL("http://unset");
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string | URL | Request) => {
+				url = new URL(String(input));
+				return jsonLinesResponse([
+					{ _msg: "completed", _time: "2026-07-10T00:00:03Z" },
+					{ _msg: "health check", _time: "2026-07-10T00:00:02Z" },
+					{ _msg: "starting", _time: "2026-07-10T00:00:01Z" },
+				]);
+			}),
+		);
+
+		const result = await queryLogsByRollout("rollout-1", { limit: 2 });
+
+		expect(url.searchParams.get("query")).toContain("sort by (_time desc)");
+		expect(url.searchParams.get("limit")).toBe("3");
+		expect(result.logs.map((log) => log._msg)).toEqual([
+			"health check",
+			"completed",
+		]);
+		expect(result.hasMore).toBe(true);
+	});
+
 	it("isolates cron, HTTP, and container service log filters", async () => {
 		const { queryLogsByService } = await loadVictoriaLogs();
 		const queries: string[] = [];

@@ -16,6 +16,7 @@ import {
 	SummaryCardValue,
 } from "@/components/core/summary-card";
 import { CreateServerDialog } from "@/components/server/create-server-dialog";
+import { Badge } from "@/components/ui/badge";
 import {
 	Empty,
 	EmptyContent,
@@ -33,6 +34,7 @@ type ServerWithResources = Pick<
 	| "name"
 	| "status"
 	| "isProxy"
+	| "maintenanceMode"
 	| "resourcesCpu"
 	| "resourcesMemory"
 	| "resourcesDisk"
@@ -126,10 +128,17 @@ export function ServerList({
 								>
 									{server.name}
 								</SummaryCardTitle>
-								{server.isProxy && (
-									<span className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:text-[11px]">
-										proxy
-									</span>
+								{(server.isProxy || server.maintenanceMode) && (
+									<div className="flex shrink-0 items-center gap-2">
+										{server.isProxy && (
+											<span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:text-[11px]">
+												proxy
+											</span>
+										)}
+										{server.maintenanceMode && (
+											<Badge variant="warning">Maintenance</Badge>
+										)}
+									</div>
 								)}
 							</div>
 							<div className="hidden sm:mt-1.5 sm:block">

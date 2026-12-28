@@ -18,12 +18,4 @@ export type MigrationEvents = {
 			serviceId: string;
 		};
 	};
-	"migration/restore-finished": {
-		data: {
-			backupId: string;
-			serviceId: string;
-			status: "completed" | "failed";
-			error?: string;
-		};
-	};
 };

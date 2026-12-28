@@ -7,7 +7,7 @@ The public API is available under `/api/v1`. The `tc` CLI uses this API directly
 
 ## Authentication
 
-Send your CLI API key in the `X-API-Key` header on every resource request:
+Send your API key in the `X-API-Key` header on every resource request:
 
 ```bash
 curl https://cloud.example.com/api/v1/me \
@@ -16,7 +16,7 @@ curl https://cloud.example.com/api/v1/me \
 
 Browser cookies and bearer tokens cannot access resource endpoints. A bearer token or browser session can only create an API key with `POST /api/v1/api-keys`. An API key cannot create another API key.
 
-`tc auth login` completes the device flow, creates an API key, and stores it locally. `tc auth logout` only removes the local credentials.
+Create a key under **Settings** → **API Keys**, or with the CLI. `tc auth login` completes the device flow, creates an API key, and stores it locally. `tc auth logout` only removes the local credentials.
 
 ### Create an API key
 
@@ -52,6 +52,8 @@ Roles are global for the current Techulus Cloud installation. There are no proje
 
 - `reader`, `developer`, and `admin` can read resources.
 - `developer` and `admin` can change configuration and deploy services.
+
+A read-only key acts as a `reader`, whatever its owner's role. Writes return `403 API_KEY_READ_ONLY`. Set this with the **Read-only** switch in **Settings** → **API Keys**, or by sending `"readOnly": true` in `metadata` when you create the key.
 
 Service operations use the globally unique service ID:
 
@@ -113,6 +115,7 @@ The paths in this table are relative to `/api/v1/services/{serviceId}`.
 | `POST` | `/configuration/plan` | Validate and plan a complete managed configuration replacement |
 | `GET` | `/status` | Read source, latest build and rollout, persisted deployments, and service crons with their latest result |
 | `POST` | `/deploy` | Queue an image rollout or GitHub build |
+| `POST` | `/rollouts/abort` | Abort every queued or running rollout |
 | `GET` | `/logs` | Search logs and optionally long poll |
 | `GET` | `/requests` | Search HTTP request logs and optionally long poll |
 | `GET` | `/rollouts` | List rollouts with cursor pagination |
@@ -258,6 +261,8 @@ The API only manages stateless services with HTTP ports. Existing volumes, state
 - An image service queues a rollout.
 - A GitHub service queues a build. A rollout starts after a successful build.
 
+To deploy only the configuration you reviewed, send its version as `If-Match: "sha256:..."`. Use `desiredVersion` from the configuration write, or `version` from `GET /configuration`. If the saved configuration changed, the request fails with `409` and `CONFIGURATION_PLAN_STALE`. The version does not cover secrets or volumes.
+
 Deploy responses are always HTTP 202:
 
 ```json
@@ -285,6 +290,19 @@ Build records are created asynchronously, so `buildId` is initially `null`. `/st
 Each GitHub deployment resolves an exact 40-character commit before it queues build work. The control plane creates an immutable service revision that snapshots the service configuration, source provenance, and reserved artifact identity. Every platform build references that revision and reads its repository, branch, commit, root directory, authentication mode, secrets, and final image URI from the revision.
 
 After all platform images succeed, the control plane creates the final manifest and rolls out that same revision. Configuration changes made while a build is running do not alter its inputs. Retrying a failed or cancelled build creates a new revision with a new artifact identity. It never overwrites an artifact reserved by an earlier revision.
+
+## Abort a rollout
+
+`POST /rollouts/abort` fails every queued or running rollout of the service and removes the containers they started. Traffic returns to the previous containers if they are still draining. It does not cancel a running build or change the saved configuration.
+
+```json
+{
+  "status": "aborted",
+  "rolloutIds": ["..."]
+}
+```
+
+If no rollout is queued or running, the request fails with `409` and `NO_ACTIVE_ROLLOUT`.
 
 ## Logs
 
@@ -346,7 +364,7 @@ When logging is not configured, the response uses `provider: "disabled"` with an
 
 ### Rollout logs
 
-Rollout logs accept `q` and `limit`. Their response includes bounded stage messages for the contained rollout.
+Rollout logs accept `q` and `limit`. Their response includes the latest stage messages for the contained rollout, oldest first. `hasMore` is `true` when earlier messages were left out.
 
 ## Metrics
 

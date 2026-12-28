@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => {
 		scheduledBackupsCheck: { id: "scheduled-backups-check" },
 		scheduledDeploymentsCheck: { id: "scheduled-deployments-check" },
 		sentryFailureWorkflow: { id: "sentry-function-failure" },
+		serverOffloadWorkflow: { id: "server-offload-workflow" },
 		serviceCommandRetention: { id: "service-command-retention" },
 		serviceCronDispatcher: { id: "service-cron-dispatcher" },
 		serviceCronWorkflow: { id: "service-cron-workflow" },

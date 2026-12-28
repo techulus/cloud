@@ -451,23 +451,24 @@ export async function ingestRolloutLog(
 	}
 }
 
+/** Returns the newest lines, oldest first, so a limit never hides the outcome. */
 export async function queryLogsByRollout(
 	rolloutId: string,
 	{ limit = 1000, search }: { limit?: number; search?: string } = {},
-): Promise<{ logs: RolloutLog[] }> {
+): Promise<{ logs: RolloutLog[]; hasMore: boolean }> {
 	let query = `${formatLogSqlExactFilter("rollout_id", rolloutId)} log_type:rollout`;
 	const searchFilter = formatLogSqlSearchFilter(search);
 	if (searchFilter) {
 		query += ` ${searchFilter}`;
 	}
-	query += " | sort by (_time)";
+	query += " | sort by (_time desc)";
 
-	const { logs } = await fetchLogQuery<RolloutLog>(query, {
-		limit,
+	const { logs, hasMore } = await fetchLogQuery<RolloutLog>(query, {
+		pageSize: limit,
 		errorLabel: "rollout logs",
 	});
 
-	return { logs };
+	return { logs: logs.toReversed(), hasMore };
 }
 
 export async function queryLogsByBuild(

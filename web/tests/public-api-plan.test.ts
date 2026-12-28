@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { canonicalDesired, planCanonicalConfiguration } from "@/lib/public-api";
+import {
+	canonicalDesired,
+	canonicalReplacementState,
+	configurationVersion,
+	planCanonicalConfiguration,
+	replaceConfigurationSchema,
+} from "@/lib/public-api";
 import { parseConfigurationIfMatch } from "@/lib/public-api-routes";
 
 const version = `sha256:${"a".repeat(64)}`;
@@ -15,6 +21,112 @@ describe("configuration plan protocol", () => {
 	])("parses If-Match %j", (input, expected) => {
 		expect(parseConfigurationIfMatch(input)).toBe(expected);
 	});
+
+	// Deploys compare the version a plan promised with the saved rows, so the two
+	// must agree or every deploy after an apply would be rejected as stale.
+	it.each([
+		{
+			row: {
+				sourceType: "image",
+				image: "nginx:1.27",
+				placementMode: "automatic",
+				autoscalingEnabled: true,
+				autoscalingMinReplicas: 2,
+				autoscalingMaxReplicas: 8,
+				resourceCpuLimit: 0.5,
+				resourceMemoryLimitMb: 512,
+				healthCheckCmd: "true",
+				healthCheckInterval: 10,
+				healthCheckTimeout: 5,
+				healthCheckRetries: 3,
+				healthCheckStartPeriod: 30,
+			},
+			source: { type: "image" as const, image: "nginx:1.27" },
+			placements: [],
+			input: {
+				source: { image: "nginx:1.27", type: "image" },
+				placement: {
+					autoscaling: { maxReplicas: 8, minReplicas: 2, enabled: true },
+					replicas: 4,
+					mode: "automatic",
+				},
+				resources: { memoryMb: 512, cpuCores: 0.5 },
+				healthCheck: {
+					startPeriod: 30,
+					retries: 3,
+					timeout: 5,
+					interval: 10,
+					cmd: "true",
+				},
+			},
+		},
+		{
+			row: { sourceType: "github", placementMode: "manual" },
+			source: {
+				type: "github" as const,
+				repository: "https://github.com/Acme/web",
+				branch: "main",
+				rootDir: null,
+			},
+			placements: [
+				{ serverId: "z", count: 1 },
+				{ serverId: "a", count: 2 },
+			],
+			input: {
+				source: {
+					rootDir: null,
+					branch: "main",
+					repository: "https://github.com/acme/web",
+					type: "github",
+				},
+				placement: {
+					placements: [
+						{ count: 1, serverId: "z" },
+						{ count: 2, serverId: "a" },
+					],
+					mode: "manual",
+				},
+				resources: { cpuCores: null, memoryMb: null },
+				healthCheck: null,
+			},
+		},
+	])(
+		"gives saved $source.type configuration the version its plan promised",
+		({ row, source, placements, input }) => {
+			const saved = canonicalReplacementState(
+				{
+					id: "service-1",
+					name: "web",
+					hostname: "web",
+					startCommand: null,
+					serverlessEnabled: false,
+					...row,
+				} as never,
+				source,
+				[
+					{ port: 9000, isPublic: false, domain: null },
+					{ port: 80, isPublic: true, domain: "example.com" },
+				],
+				placements,
+				[{ path: "/daily", schedule: "0 5 * * *" }],
+			);
+			const desired = replaceConfigurationSchema.parse({
+				crons: [{ schedule: "0 5 * * *", path: "/daily" }],
+				startCommand: null,
+				ports: [
+					{ domain: "example.com", public: true, containerPort: 80 },
+					{ public: false, containerPort: 9000 },
+				],
+				hostname: "web",
+				name: "web",
+				...input,
+			});
+			const previous = { ...saved, name: "old", ports: [] };
+			expect(planCanonicalConfiguration(previous, desired).desiredVersion).toBe(
+				configurationVersion(saved),
+			);
+		},
+	);
 
 	it("normalizes an omitted private port domain to the apply representation", () => {
 		const desired = canonicalDesired({

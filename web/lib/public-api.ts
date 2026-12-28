@@ -631,6 +631,9 @@ export async function safeConfiguration(service: NestedService) {
 	});
 
 	return {
+		version: configurationVersion(
+			canonicalReplacementState(service, source, ports, placements, crons),
+		),
 		current,
 		active,
 		activeRevisionId: activeDeployment?.revisionId ?? null,
@@ -814,7 +817,7 @@ function canonicalPlanSource(source: PublicSource) {
 		: source;
 }
 
-function canonicalReplacementState(
+export function canonicalReplacementState(
 	service: NestedService,
 	source: ReturnType<typeof resolvePersistedSourceFromRows>,
 	ports: Array<{ port: number; isPublic: boolean; domain: string | null }>,
@@ -905,6 +908,7 @@ export function canonicalDesired(input: CanonicalReplacementInput) {
 							},
 						}
 					: input.placement,
+		resources: input.resources?.cpuCores == null ? null : input.resources,
 		crons: (input.crons ?? []).toSorted((a, b) =>
 			a.path.localeCompare(b.path, "en"),
 		),
@@ -952,14 +956,16 @@ function configurationChanges(
 	return changes;
 }
 
-export function planCanonicalConfiguration(
-	current: Omit<ReturnType<typeof canonicalReplacementState>, "crons"> & {
-		crons?: Array<{ path: string; schedule: string }>;
-	},
-	desiredInput: CanonicalReplacementInput,
-) {
+type ConfigurationState = Omit<
+	ReturnType<typeof canonicalReplacementState>,
+	"crons"
+> & {
+	crons?: Array<{ path: string; schedule: string }>;
+};
+
+function canonicalState(current: ConfigurationState) {
 	const { serverless, ...currentWithoutServerless } = current;
-	const canonicalCurrent = {
+	return {
 		...currentWithoutServerless,
 		source: canonicalPlanSource(current.source),
 		crons: (current.crons ?? [])
@@ -967,6 +973,18 @@ export function planCanonicalConfiguration(
 			.toSorted((a, b) => a.path.localeCompare(b.path, "en")),
 		serverless,
 	};
+}
+
+/** Matches the `desiredVersion` of the plan that produced this state. */
+export function configurationVersion(current: ConfigurationState) {
+	return fingerprint(canonicalState(current));
+}
+
+export function planCanonicalConfiguration(
+	current: ConfigurationState,
+	desiredInput: CanonicalReplacementInput,
+) {
+	const canonicalCurrent = canonicalState(current);
 	const desiredConfiguration = canonicalDesired(desiredInput);
 	const desired = {
 		...desiredConfiguration,
@@ -1005,6 +1023,75 @@ export async function replaceConfiguration(
 	return plan;
 }
 
+type ConfigurationReader = Pick<typeof db, "select">;
+
+async function loadConfigurationState(
+	tx: ConfigurationReader,
+	serviceId: string,
+) {
+	const persisted = await tx
+		.select()
+		.from(services)
+		.where(and(eq(services.id, serviceId), isNull(services.deletedAt)))
+		.limit(1)
+		.then((rows) => rows[0]);
+	if (!persisted) domainError("Service not found", "NOT_FOUND", 404);
+	const [ports, volumes, placements, repo, crons] = await Promise.all([
+		tx.select().from(servicePorts).where(eq(servicePorts.serviceId, serviceId)),
+		tx
+			.select()
+			.from(serviceVolumes)
+			.where(eq(serviceVolumes.serviceId, serviceId)),
+		tx
+			.select()
+			.from(serviceReplicas)
+			.where(eq(serviceReplicas.serviceId, serviceId)),
+		tx
+			.select()
+			.from(githubRepos)
+			.where(eq(githubRepos.serviceId, serviceId))
+			.limit(1)
+			.then((rows) => rows[0]),
+		tx.select().from(serviceCrons).where(eq(serviceCrons.serviceId, serviceId)),
+	]);
+	const source = resolvePersistedSourceFromRows(persisted, repo);
+	const currentState = canonicalReplacementState(
+		persisted,
+		source,
+		ports,
+		placements,
+		crons,
+	);
+	return {
+		persisted,
+		ports,
+		volumes,
+		placements,
+		repo,
+		crons,
+		source,
+		currentState,
+	};
+}
+
+/**
+ * Reject a deploy when the saved configuration is not the one the caller
+ * reviewed. Hold the service's advisory lock to keep the answer true.
+ */
+export async function assertConfigurationVersion(
+	tx: ConfigurationReader,
+	serviceId: string,
+	expectedVersion: string,
+) {
+	const { currentState } = await loadConfigurationState(tx, serviceId);
+	if (configurationVersion(currentState) !== expectedVersion) {
+		domainError(
+			"Service configuration changed after the expected version was read",
+			"CONFIGURATION_PLAN_STALE",
+		);
+	}
+}
+
 async function replaceConfigurationInternal(
 	service: NestedService,
 	input: ReplacementInput,
@@ -1026,45 +1113,16 @@ async function replaceConfigurationInternal(
 		await tx.execute(
 			sql`SELECT pg_advisory_xact_lock(hashtext(${service.id}))`,
 		);
-		const persisted = await tx
-			.select()
-			.from(services)
-			.where(and(eq(services.id, service.id), isNull(services.deletedAt)))
-			.limit(1)
-			.then((rows) => rows[0]);
-		if (!persisted) domainError("Service not found", "NOT_FOUND", 404);
-		const [ports, volumes, placements, repo, crons] = await Promise.all([
-			tx
-				.select()
-				.from(servicePorts)
-				.where(eq(servicePorts.serviceId, service.id)),
-			tx
-				.select()
-				.from(serviceVolumes)
-				.where(eq(serviceVolumes.serviceId, service.id)),
-			tx
-				.select()
-				.from(serviceReplicas)
-				.where(eq(serviceReplicas.serviceId, service.id)),
-			tx
-				.select()
-				.from(githubRepos)
-				.where(eq(githubRepos.serviceId, service.id))
-				.limit(1)
-				.then((rows) => rows[0]),
-			tx
-				.select()
-				.from(serviceCrons)
-				.where(eq(serviceCrons.serviceId, service.id)),
-		]);
-		const source = resolvePersistedSourceFromRows(persisted, repo);
-		const currentState = canonicalReplacementState(
+		const {
 			persisted,
-			source,
 			ports,
+			volumes,
 			placements,
+			repo,
 			crons,
-		);
+			source,
+			currentState,
+		} = await loadConfigurationState(tx, service.id);
 		if (
 			input.source.type === "image" &&
 			input.source.image !== persisted.image &&
