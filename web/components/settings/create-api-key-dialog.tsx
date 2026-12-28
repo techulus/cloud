@@ -40,6 +40,7 @@ export function CreateApiKeyDialog({
 
 	async function handleSubmit(event: FormEvent) {
 		event.preventDefault();
+		if (isCreating) return;
 		setIsCreating(true);
 		try {
 			const response = await fetch("/api/v1/api-keys", {
@@ -50,14 +51,14 @@ export function CreateApiKeyDialog({
 					metadata: { creationSource: "dashboard", readOnly },
 				}),
 			});
-			const body = (await response.json().catch(() => null)) as {
-				apiKey?: string;
-				message?: string;
-			} | null;
-			if (!response.ok || !body?.apiKey) {
-				throw new Error(body?.message ?? "Failed to create API key");
+			if (!response.ok) {
+				const error = (await response.json().catch(() => null)) as {
+					message?: string;
+				} | null;
+				throw new Error(error?.message ?? "Failed to create API key");
 			}
-			setCreatedKey(body.apiKey);
+			const { apiKey } = (await response.json()) as { apiKey: string };
+			setCreatedKey(apiKey);
 			void onCreated();
 		} catch (error) {
 			toast.error(
