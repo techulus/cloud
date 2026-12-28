@@ -17,13 +17,17 @@ import { sendRolloutCreated } from "@/lib/rollout-enqueue";
 import type { ServiceRevisionActor } from "@/lib/service-revision-actor";
 import { parseServiceRevisionSpec } from "@/lib/service-revision-changes";
 import type { ServiceRevisionSpec } from "@/lib/service-revision-spec";
-import { queueServicePlacementMove } from "@/lib/service-revisions";
+import {
+	queueServicePlacementMove,
+	saveMovedPlacement,
+} from "@/lib/service-revisions";
 
 export type OffloadService = {
 	id: string;
 	name: string;
 	kind: "manual" | "automatic" | "stateful";
 	blocker: string | null;
+	warning: string | null;
 };
 
 export type OffloadMove = Pick<OffloadService, "id" | "name" | "kind"> & {
@@ -31,8 +35,12 @@ export type OffloadMove = Pick<OffloadService, "id" | "name" | "kind"> & {
 	error?: string;
 };
 
-export async function getOffloadTarget(sourceId: string, targetId: string) {
-	const target = await db
+export async function getOffloadTarget(
+	sourceId: string,
+	targetId: string,
+	executor: Pick<typeof db, "select"> = db,
+) {
+	const target = await executor
 		.select({
 			id: servers.id,
 			name: servers.name,
@@ -40,6 +48,7 @@ export async function getOffloadTarget(sourceId: string, targetId: string) {
 			wireguardIp: servers.wireguardIp,
 			isProxy: servers.isProxy,
 			maintenanceMode: servers.maintenanceMode,
+			meta: servers.meta,
 		})
 		.from(servers)
 		.where(eq(servers.id, targetId))
@@ -56,18 +65,56 @@ export async function getOffloadTarget(sourceId: string, targetId: string) {
 	return target;
 }
 
+export function getOffloadBlocker(input: {
+	specification: ServiceRevisionSpec;
+	migrationStatus: string | null;
+	hasBackupStorage: boolean;
+	requiresProxy: boolean;
+	/** Architectures the deployed image is known to run on. */
+	builtArchs: string[];
+	target: { name: string; isProxy: boolean; arch?: string } | null;
+}): string | null {
+	const { specification, target } = input;
+	if (specification.stateful) {
+		if (input.migrationStatus) return "It has an unfinished migration";
+		if (specification.volumes.length === 0)
+			return "It has no volumes to migrate";
+		if (!input.hasBackupStorage) return "Backup storage is not configured";
+	} else if (specification.volumes.length > 0) {
+		return "It has volumes but is not stateful";
+	}
+	if (!target) return null;
+	if (input.requiresProxy && !target.isProxy)
+		return "Serverless services need a proxy server";
+	if (
+		specification.source.type === "github" &&
+		isArchMismatch(input.builtArchs, target.arch)
+	)
+		return `Its image was not built for ${target.arch}, which ${target.name} uses`;
+	return null;
+}
+
+function isArchMismatch(knownArchs: string[], targetArch?: string): boolean {
+	return (
+		targetArch !== undefined &&
+		knownArchs.length > 0 &&
+		!knownArchs.includes(targetArch)
+	);
+}
+
 /** Lists the services running on a server and what stops each from moving. */
 export async function getOffloadServices(
 	sourceId: string,
 	targetId: string | null,
 ): Promise<OffloadService[]> {
-	const [target, rows, storageConfig] = await Promise.all([
+	const [target, rows, storageConfig, allServers] = await Promise.all([
 		targetId ? getOffloadTarget(sourceId, targetId) : null,
 		db
 			.select({
 				id: services.id,
 				name: services.name,
 				migrationStatus: services.migrationStatus,
+				serverlessEnabled: services.serverlessEnabled,
 				trafficState: deployments.trafficState,
 				specification: serviceRevisions.specification,
 			})
@@ -86,7 +133,11 @@ export async function getOffloadServices(
 			)
 			.orderBy(services.name, services.id),
 		getBackupStorageConfig(),
+		db.select({ id: servers.id, meta: servers.meta }).from(servers),
 	]);
+	const archById = new Map(
+		allServers.map((server) => [server.id, server.meta?.arch]),
+	);
 
 	const byService = new Map<string, (typeof rows)[number]>();
 	for (const row of rows) {
@@ -105,29 +156,51 @@ export async function getOffloadServices(
 				...base,
 				kind: "manual" as const,
 				blocker: "Its deployed configuration is invalid",
+				warning: null,
 			};
 		}
-		if (specification.stateful) {
-			let blocker: string | null = null;
-			if (row.migrationStatus) {
-				blocker = "It has an unfinished migration";
-			} else if (specification.volumes.length === 0) {
-				blocker = "It has no volumes to migrate";
-			} else if (!storageConfig) {
-				blocker = "Backup storage is not configured";
-			}
-			return { ...base, kind: "stateful" as const, blocker };
+		if (
+			!specification.stateful &&
+			specification.placement.mode === "automatic"
+		) {
+			return {
+				...base,
+				kind: "automatic" as const,
+				blocker: null,
+				warning: null,
+			};
 		}
-		if (specification.placement.mode === "automatic") {
-			return { ...base, kind: "automatic" as const, blocker: null };
-		}
-		let blocker: string | null = null;
-		if (specification.volumes.length > 0) {
-			blocker = "It has volumes but is not stateful";
-		} else if (specification.serverless.enabled && target && !target.isProxy) {
-			blocker = "Serverless services need a proxy server";
-		}
-		return { ...base, kind: "manual" as const, blocker };
+		// Placed GitHub services are only built for the servers they run on.
+		const builtArchs = specification.placements.flatMap(
+			({ serverId }) => archById.get(serverId) ?? [],
+		);
+		const targetArch = target?.meta?.arch;
+		return {
+			...base,
+			kind: specification.stateful
+				? ("stateful" as const)
+				: ("manual" as const),
+			blocker: getOffloadBlocker({
+				specification,
+				migrationStatus: row.migrationStatus,
+				hasBackupStorage: Boolean(storageConfig),
+				// A stateful move deploys the current settings, not the deployed ones.
+				requiresProxy: specification.stateful
+					? row.serverlessEnabled
+					: specification.serverless.enabled,
+				builtArchs,
+				target: target && {
+					name: target.name,
+					isProxy: target.isProxy,
+					arch: targetArch,
+				},
+			}),
+			warning:
+				specification.source.type !== "github" &&
+				isArchMismatch(builtArchs, targetArch)
+					? `Check that its image supports ${targetArch}`
+					: null,
+		};
 	});
 }
 
@@ -163,7 +236,20 @@ async function advanceStatelessMove(
 		.from(rollouts)
 		.where(eq(rollouts.id, rolloutId))
 		.then((rows) => rows[0]);
-	if (rollout?.status === "completed") return { ...move, status: "done" };
+	if (rollout?.status === "completed") {
+		try {
+			await saveMovedPlacement(
+				move.id,
+				context.sourceServerId,
+				context.targetServerId,
+			);
+		} catch (error) {
+			// The service has moved, so retry on the next check instead of failing.
+			console.error(`[offload] failed to save placement:`, error);
+			return move;
+		}
+		return { ...move, status: "done" };
+	}
 	if (!rollout || ["failed", "rolled_back"].includes(rollout.status)) {
 		throw new Error(
 			`Deployment failed (${rollout?.currentStage ?? "rollout missing"})`,
@@ -193,6 +279,12 @@ async function advanceStatefulMove(
 			service.migrationStatus !== "failed" &&
 			service.migrationTargetServerId === context.targetServerId;
 		if (!alreadyStarted) {
+			// Earlier moves can take hours, so check again before stopping it.
+			const current = (
+				await getOffloadServices(context.sourceServerId, context.targetServerId)
+			).find((candidate) => candidate.id === move.id);
+			if (!current) return { ...move, status: "done" };
+			if (current.blocker) throw new Error(current.blocker);
 			await startMigrationInternal(
 				move.id,
 				context.targetServerId,

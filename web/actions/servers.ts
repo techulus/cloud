@@ -11,7 +11,7 @@ import { requireDeveloperRole, verifyDeleteConfirmation } from "@/lib/auth";
 import { inngest } from "@/lib/inngest/client";
 import { inngestEvents } from "@/lib/inngest/events";
 import { nameSchema } from "@/lib/schemas";
-import { getOffloadServices } from "@/lib/server-offload";
+import { getOffloadServices, getOffloadTarget } from "@/lib/server-offload";
 import type { DeleteConfirmation } from "@/lib/two-factor";
 import { getZodErrorMessage } from "@/lib/utils";
 
@@ -69,33 +69,61 @@ export async function updateServerName(id: string, name: string) {
 	}
 }
 
-export async function setServerMaintenance(id: string, enabled: boolean) {
-	await requireDeveloperRole();
-	const updated = await db
-		.update(servers)
-		.set({
-			maintenanceMode: enabled,
-			...(enabled
-				? {}
-				: {
-						offloadStatus: null,
-						offloadTargetServerId: null,
-						offloadError: null,
-						offloadStartedAt: null,
-					}),
-		})
+type ServerTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Serializes maintenance changes so a move's destination stays available. */
+async function assertNotOffloadTarget(tx: ServerTransaction, serverId: string) {
+	await tx.execute(
+		sql`select pg_advisory_xact_lock(hashtext('server-maintenance'))`,
+	);
+	const source = await tx
+		.select({ name: servers.name })
+		.from(servers)
 		.where(
 			and(
-				eq(servers.id, id),
-				enabled
-					? undefined
-					: or(
-							isNull(servers.offloadStatus),
-							ne(servers.offloadStatus, "running"),
-						),
+				eq(servers.offloadTargetServerId, serverId),
+				eq(servers.offloadStatus, "running"),
 			),
 		)
-		.returning({ id: servers.id });
+		.limit(1)
+		.then((rows) => rows[0]);
+	if (source) {
+		throw new Error(
+			`Services are still being moved here from ${source.name}. Try again once that finishes`,
+		);
+	}
+}
+
+export async function setServerMaintenance(id: string, enabled: boolean) {
+	await requireDeveloperRole();
+	const updated = await db.transaction(async (tx) => {
+		if (enabled) await assertNotOffloadTarget(tx, id);
+		return tx
+			.update(servers)
+			.set({
+				maintenanceMode: enabled,
+				...(enabled
+					? {}
+					: {
+							offloadStatus: null,
+							offloadTargetServerId: null,
+							offloadError: null,
+							offloadStartedAt: null,
+						}),
+			})
+			.where(
+				and(
+					eq(servers.id, id),
+					enabled
+						? undefined
+						: or(
+								isNull(servers.offloadStatus),
+								ne(servers.offloadStatus, "running"),
+							),
+				),
+			)
+			.returning({ id: servers.id });
+	});
 	if (updated.length === 0) {
 		throw new Error(
 			enabled
@@ -129,22 +157,30 @@ export async function startServerOffload(
 		throw new Error("No services can be moved to this server");
 	}
 
-	const started = await db
-		.update(servers)
-		.set({
-			maintenanceMode: true,
-			offloadStatus: "running",
-			offloadTargetServerId: targetServerId,
-			offloadError: null,
-			offloadStartedAt: sql`now()`,
-		})
-		.where(
-			and(
-				eq(servers.id, sourceServerId),
-				or(isNull(servers.offloadStatus), ne(servers.offloadStatus, "running")),
-			),
-		)
-		.returning({ id: servers.id });
+	const started = await db.transaction(async (tx) => {
+		await assertNotOffloadTarget(tx, sourceServerId);
+		// Repeat under the lock: the destination may have just entered maintenance.
+		await getOffloadTarget(sourceServerId, targetServerId, tx);
+		return tx
+			.update(servers)
+			.set({
+				maintenanceMode: true,
+				offloadStatus: "running",
+				offloadTargetServerId: targetServerId,
+				offloadError: null,
+				offloadStartedAt: sql`now()`,
+			})
+			.where(
+				and(
+					eq(servers.id, sourceServerId),
+					or(
+						isNull(servers.offloadStatus),
+						ne(servers.offloadStatus, "running"),
+					),
+				),
+			)
+			.returning({ id: servers.id });
+	});
 	if (started.length === 0) {
 		throw new Error("Services are already being moved off this server");
 	}

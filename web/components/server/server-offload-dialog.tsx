@@ -170,6 +170,11 @@ export function ServerOffloadDialog({
 										? `Can't be moved: ${service.blocker}`
 										: MOVE_NOTES[service.kind]}
 								</p>
+								{service.warning && !service.blocker && (
+									<p className="text-orange-600 dark:text-orange-500">
+										{service.warning}
+									</p>
+								)}
 							</li>
 						))}
 					</ul>

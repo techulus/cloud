@@ -433,7 +433,8 @@ export async function cloneActiveRevisionAndQueueSystemRollout(
 
 /**
  * Queue a rollout of the deployed revision with one server's replicas moved to
- * another. Pending configuration changes are not deployed.
+ * another. Pending configuration changes are not deployed. The configured
+ * placement is only updated by saveMovedPlacement, once the rollout succeeds.
  */
 export async function queueServicePlacementMove(input: {
 	rolloutId: string;
@@ -493,26 +494,6 @@ export async function queueServicePlacementMove(input: {
 			return "not_on_source";
 		}
 
-		const configured = await tx
-			.select({
-				serverId: serviceReplicas.serverId,
-				count: serviceReplicas.count,
-			})
-			.from(serviceReplicas)
-			.where(eq(serviceReplicas.serviceId, serviceId));
-		if (configured.some((replica) => replica.serverId === sourceServerId)) {
-			await tx
-				.delete(serviceReplicas)
-				.where(eq(serviceReplicas.serviceId, serviceId));
-			await tx
-				.insert(serviceReplicas)
-				.values(
-					movePlacements(configured, sourceServerId, targetServerId).map(
-						(placement) => ({ id: randomUUID(), serviceId, ...placement }),
-					),
-				);
-		}
-
 		const revisionId = randomUUID();
 		await tx.insert(serviceRevisions).values({
 			id: revisionId,
@@ -535,6 +516,37 @@ export async function queueServicePlacementMove(input: {
 			currentStage: "queued",
 		});
 		return "queued";
+	});
+}
+
+/** Point the configured placement at the server a service was moved to. */
+export async function saveMovedPlacement(
+	serviceId: string,
+	sourceServerId: string,
+	targetServerId: string,
+) {
+	await db.transaction(async (tx) => {
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${serviceId}))`);
+		const configured = await tx
+			.select({
+				serverId: serviceReplicas.serverId,
+				count: serviceReplicas.count,
+			})
+			.from(serviceReplicas)
+			.where(eq(serviceReplicas.serviceId, serviceId));
+		if (!configured.some((replica) => replica.serverId === sourceServerId)) {
+			return;
+		}
+		await tx
+			.delete(serviceReplicas)
+			.where(eq(serviceReplicas.serviceId, serviceId));
+		await tx
+			.insert(serviceReplicas)
+			.values(
+				movePlacements(configured, sourceServerId, targetServerId).map(
+					(placement) => ({ id: randomUUID(), serviceId, ...placement }),
+				),
+			);
 	});
 }
 
