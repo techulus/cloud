@@ -48,6 +48,20 @@ export type ServiceRevisionPlacement = {
 	count: number;
 };
 
+/** Moves the source server's replicas onto the target, merging counts. */
+export function movePlacements(
+	placements: ServiceRevisionPlacement[],
+	sourceServerId: string,
+	targetServerId: string,
+): ServiceRevisionPlacement[] {
+	const counts = new Map<string, number>();
+	for (const { serverId, count } of placements) {
+		const id = serverId === sourceServerId ? targetServerId : serverId;
+		counts.set(id, (counts.get(id) ?? 0) + count);
+	}
+	return [...counts].map(([serverId, count]) => ({ serverId, count }));
+}
+
 export type ServiceRevisionPlacementIntent =
 	| { mode: "manual" }
 	| { mode: "automatic"; replicas: number };

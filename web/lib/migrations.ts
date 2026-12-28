@@ -10,6 +10,7 @@ import {
 import { observedReadyPhases } from "@/lib/deployment-status";
 import { inngest } from "@/lib/inngest/client";
 import { inngestEvents } from "@/lib/inngest/events";
+import { validateServers } from "@/lib/inngest/functions/rollout-helpers";
 import type { ServiceRevisionActor } from "@/lib/service-revision-actor";
 import { parseServiceRevisionSpec } from "@/lib/service-revision-changes";
 
@@ -103,6 +104,12 @@ export async function startMigrationInternal(
 			throw new Error("GitHub runtime base revision is not a GitHub build");
 		}
 	}
+
+	// The rollout makes the same check, but only after the source is stopped.
+	await validateServers(
+		[{ serverId: targetServerId, replicas: 1 }],
+		service.serverlessEnabled,
+	);
 
 	await db
 		.update(services)

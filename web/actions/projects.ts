@@ -359,7 +359,13 @@ export async function createService(input: CreateServiceInput) {
 	const availableServers = await db
 		.select({ id: servers.id })
 		.from(servers)
-		.where(and(eq(servers.status, "online"), isNotNull(servers.wireguardIp)));
+		.where(
+			and(
+				eq(servers.status, "online"),
+				isNotNull(servers.wireguardIp),
+				eq(servers.maintenanceMode, false),
+			),
+		);
 	const selectedServer =
 		availableServers.length > 0
 			? availableServers[Math.floor(Math.random() * availableServers.length)]

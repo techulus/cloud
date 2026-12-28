@@ -1,5 +1,6 @@
 import { relations, sql } from "drizzle-orm";
 import {
+	type AnyPgColumn,
 	bigint,
 	boolean,
 	check,
@@ -427,6 +428,16 @@ export const servers = pgTable("servers", {
 	wireguardPublicKey: text("wireguard_public_key"),
 	signingPublicKey: text("signing_public_key"),
 	isProxy: boolean("is_proxy").default(false).notNull(),
+	maintenanceMode: boolean("maintenance_mode").default(false).notNull(),
+	offloadStatus: text("offload_status", {
+		enum: ["running", "completed", "failed"],
+	}),
+	offloadTargetServerId: text("offload_target_server_id").references(
+		(): AnyPgColumn => servers.id,
+		{ onDelete: "set null" },
+	),
+	offloadError: text("offload_error"),
+	offloadStartedAt: timestamp("offload_started_at", { withTimezone: true }),
 	status: text("status", { enum: ["pending", "online", "offline", "unknown"] })
 		.notNull()
 		.default("pending"),

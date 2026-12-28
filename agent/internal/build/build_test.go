@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -385,5 +386,35 @@ func assertMissing(t *testing.T, path string) {
 	t.Helper()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("expected %s to be removed, got err=%v", path, err)
+	}
+}
+
+func TestBuildCancellationKillsRunningCommand(t *testing.T) {
+	binDir := t.TempDir()
+	started := filepath.Join(t.TempDir(), "started")
+	// The background child keeps the output pipe open unless the group is killed.
+	script := "#!/bin/sh\nsleep 30 &\ntouch '" + started + "'\nwait\n"
+	if err := os.WriteFile(filepath.Join(binDir, "git"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	previousInterval := cancelPollInterval
+	cancelPollInterval = 10 * time.Millisecond
+	t.Cleanup(func() { cancelPollInterval = previousInterval })
+
+	checkCancelled := func() bool {
+		_, err := os.Stat(started)
+		return err == nil
+	}
+	config := &Config{BuildID: "build-1", CloneURL: "https://example.com/repo.git", CommitSha: "HEAD"}
+
+	begin := time.Now()
+	_, err := NewBuilder(t.TempDir(), nil).Build(context.Background(), config, checkCancelled, nil)
+	if !errors.Is(err, ErrCancelled) {
+		t.Fatalf("expected ErrCancelled, got %v", err)
+	}
+	if elapsed := time.Since(begin); elapsed > 10*time.Second {
+		t.Fatalf("cancellation took %s", elapsed)
 	}
 }

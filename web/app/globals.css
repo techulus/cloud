@@ -7,9 +7,8 @@
 @theme inline {
 	--font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 	--font-sans--font-feature-settings: "cv11", "ss03";
-	--font-mono:
-		var(--font-ioskeley-mono), ui-monospace, SFMono-Regular, "SF Mono", Menlo,
-		Consolas, monospace;
+	/* The second entry is never reached; a lone `monospace` makes browsers shrink inherited text to 13px. */
+	--font-mono: monospace, ui-monospace;
 	--color-background: var(--background);
 	--color-foreground: var(--foreground);
 	--color-sidebar-ring: var(--sidebar-ring);

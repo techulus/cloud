@@ -149,6 +149,11 @@ export const getServerDetails = cache(async (id: string) => {
 			agentUpgradeStatus: servers.agentUpgradeStatus,
 			agentUpgradeStartedAt: servers.agentUpgradeStartedAt,
 			agentUpgradeError: servers.agentUpgradeError,
+			maintenanceMode: servers.maintenanceMode,
+			offloadStatus: servers.offloadStatus,
+			offloadTargetServerId: servers.offloadTargetServerId,
+			offloadError: servers.offloadError,
+			offloadStartedAt: servers.offloadStartedAt,
 		})
 		.from(servers)
 		.where(eq(servers.id, id));

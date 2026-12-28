@@ -220,6 +220,10 @@ func (a *Agent) ProcessBuild(item agenthttp.WorkQueueItem) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutMinutes)*time.Minute)
 	defer cancel()
 	artifact, err := a.Builder.Build(ctx, buildConfig, checkCancelled, onStatusChange)
+	if errors.Is(err, build.ErrCancelled) {
+		log.Printf("[build] build %s cancelled", Truncate(payload.BuildID, 8))
+		return nil
+	}
 	if err != nil {
 		log.Printf("[build] build %s failed: %v", Truncate(payload.BuildID, 8), err)
 		if updateErr := a.Client.UpdateBuildStatus(payload.BuildID, "failed", err.Error(), buildConfig.ResolvedCommitSha, ""); updateErr != nil {

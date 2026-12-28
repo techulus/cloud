@@ -88,6 +88,7 @@ export default async function ServerDetailPage({
 						name: server.name,
 						status: server.status,
 						isProxy: server.isProxy,
+						maintenanceMode: server.maintenanceMode,
 						publicIp: server.publicIp,
 						privateIp: server.privateIp,
 						wireguardIp: server.wireguardIp,

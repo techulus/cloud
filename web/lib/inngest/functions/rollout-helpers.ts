@@ -34,11 +34,13 @@ export function automaticPlacementIneligibilityReason(
 		status: string;
 		wireguardIp: string | null;
 		isProxy: boolean;
+		maintenanceMode: boolean;
 	},
 	requireProxy = false,
 ): string | null {
 	if (server.status !== "online") return `status is ${server.status}`;
 	if (!server.wireguardIp) return "WireGuard is not configured";
+	if (server.maintenanceMode) return "in maintenance mode";
 	if (requireProxy && !server.isProxy) return "not a proxy node";
 	return null;
 }
@@ -200,6 +202,7 @@ export async function resolveRevisionPlacements(
 			and(
 				eq(servers.status, "online"),
 				isNotNull(servers.wireguardIp),
+				eq(servers.maintenanceMode, false),
 				...(specification.serverless.enabled
 					? [eq(servers.isProxy, true)]
 					: []),
@@ -212,6 +215,7 @@ export async function resolveRevisionPlacements(
 				status: servers.status,
 				wireguardIp: servers.wireguardIp,
 				isProxy: servers.isProxy,
+				maintenanceMode: servers.maintenanceMode,
 			})
 			.from(servers);
 		const details = candidates.length
@@ -268,6 +272,9 @@ export async function validateServers(
 			}
 			if (!server.wireguardIp) {
 				throw new Error(`Server ${server.name} has no WireGuard IP`);
+			}
+			if (server.maintenanceMode) {
+				throw new Error(`Server ${server.name} is in maintenance mode`);
 			}
 			if (requireProxy && !server.isProxy) {
 				throw new Error(`Server ${server.name} is not a proxy node`);

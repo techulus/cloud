@@ -544,21 +544,15 @@ async function publishRestoreWorkResult(
 	}
 
 	if (payload.isMigrationRestore) {
-		await inngest.send(
-			inngestEvents.migrationRestoreFinished.create(
-				{
-					backupId: payload.backupId,
-					serviceId: payload.serviceId,
-					status: result.status,
-					...(result.status === "failed"
-						? { error: result.error || "Restore failed" }
-						: {}),
-				},
-				{
-					id: `migration-restore-${result.status}-${item.id}`,
-				},
-			),
-		);
+		// The migration polls this item's status, so only the reason is stored.
+		if (result.status === "failed") {
+			await tx
+				.update(volumeBackups)
+				.set({
+					errorMessage: `Restore failed: ${result.error || "unknown error"}`,
+				})
+				.where(eq(volumeBackups.id, payload.backupId));
+		}
 		return;
 	}
 

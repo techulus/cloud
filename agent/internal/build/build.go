@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"techulus/cloud-agent/internal/container"
@@ -55,6 +56,10 @@ const (
 	dockerfilePathKey    = "TECHULUS_DOCKERFILE_PATH"
 )
 
+var ErrCancelled = errors.New("build cancelled")
+
+var cancelPollInterval = 3 * time.Second
+
 type dockerfileConfig struct {
 	directory string
 	filename  string
@@ -87,15 +92,22 @@ func (b *Builder) Build(ctx context.Context, config *Config, checkCancelled func
 	}()
 
 	if checkCancelled() {
-		return "", fmt.Errorf("build cancelled")
+		return "", ErrCancelled
 	}
 
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go watchCancellation(ctx, cancel, checkCancelled)
+
 	if err := b.clone(ctx, config, buildDir); err != nil {
+		if errors.Is(context.Cause(ctx), ErrCancelled) {
+			return "", ErrCancelled
+		}
 		return "", fmt.Errorf("clone failed: %w", err)
 	}
 
 	if checkCancelled() {
-		return "", fmt.Errorf("build cancelled")
+		return "", ErrCancelled
 	}
 
 	if onStatusChange != nil {
@@ -104,10 +116,44 @@ func (b *Builder) Build(ctx context.Context, config *Config, checkCancelled func
 
 	artifact, err := b.buildAndPush(ctx, config, buildDir)
 	if err != nil {
+		if errors.Is(context.Cause(ctx), ErrCancelled) {
+			return "", ErrCancelled
+		}
 		return "", fmt.Errorf("build failed: %w", err)
 	}
 
 	return artifact, nil
+}
+
+func watchCancellation(ctx context.Context, cancel context.CancelCauseFunc, checkCancelled func() bool) {
+	ticker := time.NewTicker(cancelPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if checkCancelled() {
+				cancel(ErrCancelled)
+				return
+			}
+		}
+	}
+}
+
+// newCommand kills the whole process group on cancellation, since children such
+// as git's transport helpers would otherwise hold the output pipes open.
+func newCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	return cmd
 }
 
 func truncateStr(s string, maxLen int) string {
@@ -166,7 +212,7 @@ func (b *Builder) clone(ctx context.Context, config *Config, buildDir string) er
 	}
 
 	if config.CommitSha == "HEAD" {
-		cmd := exec.CommandContext(ctx, "git", "clone", "--depth", "1", "--branch", branch, config.CloneURL, buildDir)
+		cmd := newCommand(ctx, "git", "clone", "--depth", "1", "--branch", branch, config.CloneURL, buildDir)
 		output, err := b.runCommand(cmd, config)
 		if err != nil {
 			return fmt.Errorf("git clone failed: %s: %w", output, err)
@@ -176,7 +222,7 @@ func (b *Builder) clone(ctx context.Context, config *Config, buildDir string) er
 		if matched, _ := regexp.MatchString(`^[0-9a-fA-F]{40}$`, config.CommitSha); !matched {
 			return fmt.Errorf("invalid exact commit SHA")
 		}
-		cmd := exec.CommandContext(ctx, "git", "clone", "--depth", "50", "--branch", branch, "--single-branch", config.CloneURL, buildDir)
+		cmd := newCommand(ctx, "git", "clone", "--depth", "50", "--branch", branch, "--single-branch", config.CloneURL, buildDir)
 		output, err := b.runCommand(cmd, config)
 		if err != nil {
 			return fmt.Errorf("git clone failed: %s: %w", output, err)
@@ -184,18 +230,18 @@ func (b *Builder) clone(ctx context.Context, config *Config, buildDir string) er
 
 		b.sendLog(config, fmt.Sprintf("Checking out commit %s", truncateStr(config.CommitSha, 8)))
 
-		cmd = exec.CommandContext(ctx, "git", "-C", buildDir, "cat-file", "-e", config.CommitSha+"^{commit}")
+		cmd = newCommand(ctx, "git", "-C", buildDir, "cat-file", "-e", config.CommitSha+"^{commit}")
 		_, err = b.runCommand(cmd, config)
 		if err != nil {
 			b.sendLog(config, "Selected commit is outside the shallow clone; fetching full branch history")
-			cmd = exec.CommandContext(ctx, "git", "-C", buildDir, "fetch", "--unshallow", "origin", branch)
+			cmd = newCommand(ctx, "git", "-C", buildDir, "fetch", "--unshallow", "origin", branch)
 			output, err = b.runCommand(cmd, config)
 			if err != nil {
 				return fmt.Errorf("git fetch full branch history failed: %s: %w", output, err)
 			}
 		}
 
-		cmd = exec.CommandContext(ctx, "git", "-C", buildDir, "checkout", config.CommitSha)
+		cmd = newCommand(ctx, "git", "-C", buildDir, "checkout", config.CommitSha)
 		output, err = b.runCommand(cmd, config)
 		if err != nil {
 			return fmt.Errorf("git checkout failed: %s: %w", output, err)
@@ -219,22 +265,22 @@ func (b *Builder) clonePullRequestRef(ctx context.Context, config *Config, build
 	if matched, _ := regexp.MatchString(`^[0-9a-fA-F]{40}$`, config.CommitSha); !matched {
 		return fmt.Errorf("invalid exact commit SHA")
 	}
-	cmd := exec.CommandContext(ctx, "git", "init", buildDir)
+	cmd := newCommand(ctx, "git", "init", buildDir)
 	output, err := b.runCommand(cmd, config)
 	if err != nil {
 		return fmt.Errorf("git init failed: %s: %w", output, err)
 	}
-	cmd = exec.CommandContext(ctx, "git", "-C", buildDir, "remote", "add", "origin", config.CloneURL)
+	cmd = newCommand(ctx, "git", "-C", buildDir, "remote", "add", "origin", config.CloneURL)
 	output, err = b.runCommand(cmd, config)
 	if err != nil {
 		return fmt.Errorf("git remote setup failed: %s: %w", output, err)
 	}
-	cmd = exec.CommandContext(ctx, "git", "-C", buildDir, "fetch", "--depth", "1", "--no-tags", "origin", config.GitRef)
+	cmd = newCommand(ctx, "git", "-C", buildDir, "fetch", "--depth", "1", "--no-tags", "origin", config.GitRef)
 	output, err = b.runCommand(cmd, config)
 	if err != nil {
 		return fmt.Errorf("git fetch pull request ref failed: %s: %w", output, err)
 	}
-	cmd = exec.CommandContext(ctx, "git", "-C", buildDir, "rev-parse", "FETCH_HEAD")
+	cmd = newCommand(ctx, "git", "-C", buildDir, "rev-parse", "FETCH_HEAD")
 	fetchedCommit, err := b.runCommand(cmd, config)
 	if err != nil {
 		return fmt.Errorf("git resolve fetched ref failed: %s: %w", fetchedCommit, err)
@@ -243,7 +289,7 @@ func (b *Builder) clonePullRequestRef(ctx context.Context, config *Config, build
 		return fmt.Errorf("fetched ref resolved to %s, expected %s", strings.TrimSpace(fetchedCommit), config.CommitSha)
 	}
 	b.sendLog(config, fmt.Sprintf("Checking out commit %s", truncateStr(config.CommitSha, 8)))
-	cmd = exec.CommandContext(ctx, "git", "-C", buildDir, "checkout", "--detach", config.CommitSha)
+	cmd = newCommand(ctx, "git", "-C", buildDir, "checkout", "--detach", config.CommitSha)
 	output, err = b.runCommand(cmd, config)
 	if err != nil {
 		return fmt.Errorf("git checkout failed: %s: %w", output, err)
@@ -262,7 +308,7 @@ func (b *Builder) clonePullRequestRef(ctx context.Context, config *Config, build
 }
 
 func (b *Builder) resolveCommitSha(ctx context.Context, config *Config, buildDir string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", "-C", buildDir, "rev-parse", "HEAD")
+	cmd := newCommand(ctx, "git", "-C", buildDir, "rev-parse", "HEAD")
 	output, err := b.runCommand(cmd, config)
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve commit sha: %s: %w", output, err)
@@ -340,7 +386,7 @@ func (b *Builder) buildAndPush(ctx context.Context, config *Config, buildDir str
 		}
 		args = append(args, secretArgs...)
 
-		cmd := exec.CommandContext(ctx, paths.BuildctlPath, args...)
+		cmd := newCommand(ctx, paths.BuildctlPath, args...)
 		cmd.Dir = contextDir
 		cmd.Env = append(os.Environ(), append(secretEnv, "DOCKER_CONFIG="+config.DockerConfigDir)...)
 		output, err := b.runCommandStreaming(cmd, config)
@@ -359,7 +405,7 @@ func (b *Builder) buildAndPush(ctx context.Context, config *Config, buildDir str
 			prepareArgs = append(prepareArgs, "--env", fmt.Sprintf("%s=%s", key, value))
 		}
 
-		cmd := exec.CommandContext(ctx, paths.RailpackPath, prepareArgs...)
+		cmd := newCommand(ctx, paths.RailpackPath, prepareArgs...)
 		cmd.Dir = contextDir
 		output, err := b.runCommandStreaming(cmd, config)
 		if err != nil {
@@ -389,7 +435,7 @@ func (b *Builder) buildAndPush(ctx context.Context, config *Config, buildDir str
 		}
 		args = append(args, secretArgs...)
 
-		cmd = exec.CommandContext(ctx, paths.BuildctlPath, args...)
+		cmd = newCommand(ctx, paths.BuildctlPath, args...)
 		cmd.Dir = contextDir
 		cmd.Env = append(os.Environ(), append(secretEnv, "DOCKER_CONFIG="+config.DockerConfigDir)...)
 		output, err = b.runCommandStreaming(cmd, config)
