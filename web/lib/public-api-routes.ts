@@ -7,6 +7,7 @@ import {
 	servers,
 	serviceCrons,
 } from "@/db/schema";
+import { abortActiveRollouts } from "@/lib/abort-rollout";
 import { requireApiKeyDeveloperRole, requireApiKeyRole } from "@/lib/api-auth";
 import { deployServiceInternal } from "@/lib/deploy-service";
 import {
@@ -19,6 +20,7 @@ import {
 import { METRIC_RANGE_KEYS } from "@/lib/metric-ranges";
 import {
 	apiError,
+	assertConfigurationVersion,
 	badRequest,
 	findServiceContext,
 	isPublicApiDomainError,
@@ -143,6 +145,7 @@ export async function getServiceDetails(
 					current.resources.cpuCores == null ? null : current.resources,
 				crons: current.crons,
 			},
+			version: configuration.version,
 			management: configuration.management,
 		});
 	} catch (error) {
@@ -378,14 +381,25 @@ export async function postDeploy(
 ) {
 	const scope = await writeScope(request, context);
 	if ("response" in scope) return scope.response;
+	const ifMatch = request.headers.get("if-match");
+	const expectedVersion = parseConfigurationIfMatch(ifMatch) ?? undefined;
+	if (ifMatch !== null && !expectedVersion) {
+		return badRequest("If-Match must be a configuration version");
+	}
 	const actor = {
 		type: "user" as const,
 		userId: scope.auth.session.user.id,
 		name: scope.auth.session.user.name,
 	};
 	try {
+		// The snapshot repeats this check under a lock. Checking first also covers
+		// migrations and previews, which do not take a snapshot here.
+		if (expectedVersion) {
+			await assertConfigurationVersion(db, scope.service.id, expectedVersion);
+		}
 		const result = await deployServiceInternal(scope.service.id, actor, {
 			githubTrigger: "manual",
+			expectedVersion,
 		});
 		if (
 			scope.service.sourceType === "github" &&
@@ -411,7 +425,29 @@ export async function postDeploy(
 			{ status: 202 },
 		);
 	} catch (error) {
-		return deployConflict(error);
+		return isPublicApiDomainError(error)
+			? publicApiDomainResponse(error)
+			: deployConflict(error);
+	}
+}
+
+export async function postAbortRollouts(
+	request: Request,
+	context: PublicServiceContext,
+) {
+	const scope = await writeScope(request, context);
+	if ("response" in scope) return scope.response;
+	try {
+		const rolloutIds = await abortActiveRollouts(scope.service.id);
+		return rolloutIds.length > 0
+			? Response.json({ status: "aborted", rolloutIds })
+			: apiError(
+					"No queued or running rollout to abort",
+					"NO_ACTIVE_ROLLOUT",
+					409,
+				);
+	} catch (error) {
+		return internalError(error, "abort rollouts");
 	}
 }
 

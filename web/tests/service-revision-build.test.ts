@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => {
 		insert: vi.fn(() => insertQuery()),
 	};
 	return {
+		assertConfigurationVersion: vi.fn(),
 		selectResults,
 		insertedValues,
 		returningResults,
@@ -57,6 +58,7 @@ const mocks = vi.hoisted(() => {
 vi.mock("@/db", () => ({ db: mocks.db }));
 vi.mock("@/lib/public-api", () => ({
 	resolvePersistedSourceFromRows: vi.fn(),
+	assertConfigurationVersion: mocks.assertConfigurationVersion,
 }));
 
 import {
@@ -257,5 +259,36 @@ describe("GitHub build service revisions", () => {
 			placements: [{ serverId: "server-target", count: 1 }],
 		});
 		expect(inserted.specification.image).not.toContain(":latest");
+	});
+
+	it("does not snapshot a configuration that changed since it was reviewed", async () => {
+		mocks.assertConfigurationVersion.mockRejectedValue(new Error("stale"));
+
+		await expect(
+			createRolloutWithServiceRevision(
+				"service-1",
+				{ type: "system" },
+				undefined,
+				"sha256:reviewed",
+			),
+		).rejects.toThrow("stale");
+		await expect(
+			createGitHubBuildServiceRevision({
+				id: "revision-new",
+				serviceId: "service-1",
+				image: "registry.test/project-1/service-1:revision-new",
+				commitSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				expectedRepository: "https://github.com/acme/app",
+				expectedBranch: "main",
+				expectedVersion: "sha256:reviewed",
+				actor: { type: "system" },
+			}),
+		).rejects.toThrow("stale");
+		expect(mocks.assertConfigurationVersion).toHaveBeenCalledWith(
+			mocks.tx,
+			"service-1",
+			"sha256:reviewed",
+		);
+		expect(mocks.tx.insert).not.toHaveBeenCalled();
 	});
 });

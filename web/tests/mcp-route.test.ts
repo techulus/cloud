@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
 	details: vi.fn(),
 	plan: vi.fn(),
 	apply: vi.fn(),
+	deploy: vi.fn(),
 }));
 
 vi.mock("@/db", () => ({
@@ -34,6 +35,7 @@ vi.mock("@/lib/public-api-routes", async (importOriginal) => ({
 	getServiceDetails: mocks.details,
 	postConfigurationPlanRoute: mocks.plan,
 	putConfigurationRoute: mocks.apply,
+	postDeploy: mocks.deploy,
 }));
 
 import { POST } from "@/app/mcp/route";
@@ -44,6 +46,7 @@ const WRITE_TOOLS = [
 	"plan_service_configuration",
 	"apply_service_configuration",
 	"deploy_service",
+	"abort_rollout",
 ];
 const version = `sha256:${"a".repeat(64)}`;
 const currentService = {
@@ -154,7 +157,9 @@ describe("MCP endpoint", () => {
 		const readerTools = await toolNames();
 		expect(readerTools).toContain("get_service_status");
 		expect(readerTools).not.toEqual(
-			expect.arrayContaining([expect.stringMatching(/plan|apply|deploy/)]),
+			expect.arrayContaining([
+				expect.stringMatching(/plan|apply|deploy|abort/),
+			]),
 		);
 	});
 
@@ -257,6 +262,27 @@ describe("MCP endpoint", () => {
 			expect(replaceConfigurationSchema.safeParse(body).success).toBe(true);
 		},
 	);
+
+	it("only deploys the configuration version the caller names", async () => {
+		mocks.deploy.mockImplementation(async () =>
+			Response.json({ code: "CONFIGURATION_PLAN_STALE" }, { status: 409 }),
+		);
+		const stale = await rpc("tools/call", {
+			name: "deploy_service",
+			arguments: { serviceId: "service-1", expectedVersion: version },
+		});
+		expect(stale.isError).toBe(true);
+		const request = mocks.deploy.mock.calls[0][0] as Request;
+		expect(request.headers.get("if-match")).toBe(`"${version}"`);
+
+		await POST(
+			mcpRequest("tools/call", {
+				name: "deploy_service",
+				arguments: { serviceId: "service-1" },
+			}),
+		);
+		expect(mocks.deploy).toHaveBeenCalledTimes(1);
+	});
 
 	it("does not submit changes for services managed in the web UI", async () => {
 		useService(currentService, [{ code: "BLOCKED", message: "Has volumes" }]);

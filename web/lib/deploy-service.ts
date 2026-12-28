@@ -35,6 +35,7 @@ export async function deployServiceInternal(
 	options: {
 		runtimeBaseRevisionId?: string;
 		githubTrigger?: "manual" | "scheduled";
+		expectedVersion?: string;
 	} = {},
 ) {
 	const service = await getService(serviceId);
@@ -81,13 +82,19 @@ export async function deployServiceInternal(
 		if (!options.githubTrigger || !actor) {
 			throw new Error("GitHub deployment requires a build trigger");
 		}
-		return triggerBuildInternal(serviceId, options.githubTrigger, actor);
+		return triggerBuildInternal(
+			serviceId,
+			options.githubTrigger,
+			actor,
+			options.expectedVersion,
+		);
 	}
 
 	const { rolloutId } = await createRolloutWithServiceRevision(
 		serviceId,
 		actor,
 		runtimeBaseRevisionId,
+		options.expectedVersion,
 	);
 
 	await sendRolloutCreated(rolloutId, serviceId);

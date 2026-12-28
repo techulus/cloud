@@ -13,7 +13,10 @@ import {
 	serviceVolumes,
 } from "@/db/schema";
 import { isObservedReady } from "@/lib/deployment-status";
-import { resolvePersistedSourceFromRows } from "@/lib/public-api";
+import {
+	assertConfigurationVersion,
+	resolvePersistedSourceFromRows,
+} from "@/lib/public-api";
 import type { ServiceRevisionActor } from "@/lib/service-revision-actor";
 import { parseServiceRevisionSpec } from "@/lib/service-revision-changes";
 import {
@@ -186,6 +189,7 @@ export async function createGitHubBuildServiceRevision(input: {
 	commitSha: string;
 	expectedRepository: string;
 	expectedBranch: string;
+	expectedVersion?: string;
 	actor: ServiceRevisionActor | null;
 }) {
 	return db.transaction(async (tx) => {
@@ -200,6 +204,13 @@ export async function createGitHubBuildServiceRevision(input: {
 		if (existing) {
 			assertMatchingGitHubBuildRevision(existing, input);
 			return existing;
+		}
+		if (input.expectedVersion) {
+			await assertConfigurationVersion(
+				tx,
+				input.serviceId,
+				input.expectedVersion,
+			);
 		}
 
 		const [service, repo] = await Promise.all([
@@ -317,9 +328,13 @@ export async function createRolloutWithServiceRevision(
 	serviceId: string,
 	actor: ServiceRevisionActor | null,
 	runtimeBaseRevisionId?: string,
+	expectedVersion?: string,
 ) {
 	return db.transaction(async (tx) => {
 		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${serviceId}))`);
+		if (expectedVersion) {
+			await assertConfigurationVersion(tx, serviceId, expectedVersion);
+		}
 		let overrides: ServiceRevisionSpecOverrides | undefined;
 		if (runtimeBaseRevisionId) {
 			const baseRevision = await tx

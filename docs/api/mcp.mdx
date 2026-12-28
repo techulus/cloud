@@ -29,7 +29,7 @@ Clients must support custom request headers. OAuth sign-in is not available.
 
 ## Read-only keys
 
-A key acts as you, with your role. A read-only key acts as a `reader` instead, so it cannot plan or apply configuration, or deploy. This applies to the whole [public API](/api/public-api), including the `tc` CLI, not only MCP.
+A key acts as you, with your role. A read-only key acts as a `reader` instead, so it cannot plan or apply configuration, deploy, or abort a rollout. This applies to the whole [public API](/api/public-api), including the `tc` CLI, not only MCP.
 
 Use the **Read-only** switch next to a key to change it at any time. The change applies from the next request. Reconnect your MCP client to refresh its tool list.
 
@@ -60,10 +60,11 @@ Keys with write access that belong to a `developer` or `admin` can also use thes
 | `plan_service_configuration` | Preview configuration changes without saving them |
 | `apply_service_configuration` | Save the planned changes |
 | `deploy_service` | Start a rollout or GitHub build |
+| `abort_rollout` | Stop every queued or running rollout of a service |
 
-Applying a plan fails if the service changed after the plan was created. Applying does not deploy, but cron changes take effect immediately. The [configuration limits](/api/public-api#configuration) of the public API apply.
+Applying a plan fails if the service changed after the plan was created. Deploying fails if the saved configuration is not the version the agent names. The version does not cover secrets or volumes. Applying does not deploy, but cron changes take effect immediately. The [configuration limits](/api/public-api#configuration) of the public API apply.
 
-The tools cannot create or delete resources, or read or change secrets.
+The tools cannot create or delete resources, or read or change secrets. Aborting removes the containers that the rollout started. Traffic returns to the previous containers if they are still draining. A running GitHub build is not cancelled.
 
 ## Rate limits
 
