@@ -102,13 +102,6 @@ vi.mock("@/lib/inngest/events", () => ({
 				...options,
 			})),
 		},
-		migrationRestoreFinished: {
-			create: vi.fn((data, options) => ({
-				name: "migration/restore-finished",
-				data,
-				...options,
-			})),
-		},
 	},
 }));
 vi.mock("@/lib/server-errors", () => ({
@@ -356,7 +349,7 @@ describe("restore work completion", () => {
 		expect(mocks.reportOperationFailure).not.toHaveBeenCalled();
 	});
 
-	it("publishes the terminal migration event from persisted context", async () => {
+	it("stores why a migration restore failed", async () => {
 		mocks.state.updatedRows = [
 			restoreWorkItem("work-1", {
 				payload: JSON.stringify({
@@ -368,45 +361,18 @@ describe("restore work completion", () => {
 		];
 
 		await completeWorkItemResults("server-1", [
-			{ id: "work-1", attempt: 1, status: "failed" },
-		]);
-
-		expect(mocks.send).toHaveBeenCalledWith({
-			name: "migration/restore-finished",
-			id: "migration-restore-failed-work-1",
-			data: {
-				backupId: "backup-1",
-				serviceId: "service-1",
+			{
+				id: "work-1",
+				attempt: 1,
 				status: "failed",
-				error: "Restore failed",
+				error: "checksum mismatch",
 			},
-		});
-	});
-
-	it("publishes a successful terminal migration event", async () => {
-		mocks.state.updatedRows = [
-			restoreWorkItem("work-1", {
-				payload: JSON.stringify({
-					backupId: "backup-1",
-					serviceId: "service-1",
-					isMigrationRestore: true,
-				}),
-			}),
-		];
-
-		await completeWorkItemResults("server-1", [
-			{ id: "work-1", attempt: 1, status: "completed" },
 		]);
 
-		expect(mocks.send).toHaveBeenCalledWith({
-			name: "migration/restore-finished",
-			id: "migration-restore-completed-work-1",
-			data: {
-				backupId: "backup-1",
-				serviceId: "service-1",
-				status: "completed",
-			},
+		expect(mocks.state.updates).toContainEqual({
+			errorMessage: "Restore failed: checksum mismatch",
 		});
+		expect(mocks.send).not.toHaveBeenCalled();
 	});
 
 	it("does not publish an event for a rejected result", async () => {

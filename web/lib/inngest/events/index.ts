@@ -51,7 +51,6 @@ export const inngestEvents = {
 
 	migrationStarted: defineEvent("migration/started"),
 	migrationCancelled: defineEvent("migration/cancelled"),
-	migrationRestoreFinished: defineEvent("migration/restore-finished"),
 
 	backupStarted: defineEvent("backup/started"),
 

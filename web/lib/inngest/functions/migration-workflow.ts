@@ -7,6 +7,7 @@ import {
 	serviceReplicas,
 	services,
 	volumeBackups,
+	workQueue,
 } from "@/db/schema";
 import { deployServiceInternal } from "@/lib/deploy-service";
 import { markDeploymentRemoved } from "@/lib/deployment-status";
@@ -18,6 +19,27 @@ import { inngestEvents } from "../events";
 const activeMigrationStatuses: Array<
 	NonNullable<typeof services.$inferSelect.migrationStatus>
 > = ["stopping", "backing_up", "deploying_target", "restoring", "starting"];
+
+// Every 5s for the first minute, then every 30s: about 30 minutes in total.
+const FAST_STATUS_CHECKS = 12;
+const MAX_STATUS_CHECKS = 70;
+
+type TransferStatus = { status: string; error: string | null };
+
+function restoreWorkId(backupId: string) {
+	return `migration-restore-${backupId}`;
+}
+
+function summarizeTransfers(rows: TransferStatus[], expected: number) {
+	const failure = rows.find((row) => row.status === "failed");
+	if (failure) return { status: "failed" as const, error: failure.error };
+	const isCompleted =
+		rows.length === expected && rows.every((row) => row.status === "completed");
+	return {
+		status: isCompleted ? ("completed" as const) : ("pending" as const),
+		error: null,
+	};
+}
 
 async function markMigrationFailed(
 	serviceId: string,
@@ -52,7 +74,7 @@ export const migrationWorkflow = inngest.createFunction(
 			{ event: inngestEvents.migrationCancelled, match: "data.serviceId" },
 		],
 	},
-	async ({ event, step, group }) => {
+	async ({ event, step }) => {
 		const {
 			serviceId,
 			targetServerId,
@@ -63,6 +85,26 @@ export const migrationWorkflow = inngest.createFunction(
 			volumes,
 			actor = null,
 		} = event.data;
+
+		// Reads the stored status rather than waiting for an event, which is lost
+		// if the agent finishes before the workflow starts listening.
+		const waitForTransfers = async (
+			name: string,
+			expected: number,
+			readStatuses: () => Promise<TransferStatus[]>,
+		) => {
+			for (let check = 0; check < MAX_STATUS_CHECKS; check++) {
+				const result = await step.run(`check-${name}-${check}`, async () =>
+					summarizeTransfers(await readStatuses(), expected),
+				);
+				if (result.status !== "pending") return result;
+				await step.sleep(
+					`wait-${name}-${check}`,
+					check < FAST_STATUS_CHECKS ? "5s" : "30s",
+				);
+			}
+			return { status: "timed_out" as const, error: null };
+		};
 
 		const storageConfig = await step.run("validate-storage", async () => {
 			const config = await getBackupStorageConfig();
@@ -145,68 +187,19 @@ export const migrationWorkflow = inngest.createFunction(
 			return ids;
 		});
 
-		const backupResults = await Promise.all(
-			backupIds.map((backupId) =>
-				group.parallel(
-					async (): Promise<{
-						status: "completed" | "failed" | "pending" | "timed_out";
-						error?: string;
-					}> => {
-						const readBackup = async () =>
-							db
-								.select({
-									status: volumeBackups.status,
-									errorMessage: volumeBackups.errorMessage,
-								})
-								.from(volumeBackups)
-								.where(eq(volumeBackups.id, backupId))
-								.then((r) => r[0]);
-
-						const before = await step.run(
-							`check-backup-${backupId}-before`,
-							readBackup,
-						);
-						if (before?.status === "completed") {
-							return { status: "completed" as const };
-						}
-						if (before?.status === "failed") {
-							return {
-								status: "failed" as const,
-								error: before.errorMessage || "Backup failed",
-							};
-						}
-
-						const wakeup = await step.waitForEvent(
-							`wait-backup-status-${backupId}`,
-							{
-								event: inngestEvents.resourceStatusChanged,
-								timeout: "30m",
-								if: `async.data.type == "backup" && async.data.id == "${backupId}"`,
-							},
-						);
-
-						const after = await step.run(
-							`check-backup-${backupId}-after`,
-							readBackup,
-						);
-						if (after?.status === "completed") {
-							return { status: "completed" as const };
-						}
-						if (after?.status === "failed") {
-							return {
-								status: "failed" as const,
-								error: after.errorMessage || "Backup failed",
-							};
-						}
-
-						return { status: wakeup ? "pending" : "timed_out" } as const;
-					},
-				),
-			),
+		const backupResult = await waitForTransfers(
+			"backups",
+			backupIds.length,
+			() =>
+				db
+					.select({
+						status: volumeBackups.status,
+						error: volumeBackups.errorMessage,
+					})
+					.from(volumeBackups)
+					.where(inArray(volumeBackups.id, backupIds)),
 		);
-
-		const backupTimedOut = backupResults.some((r) => r.status === "timed_out");
-		if (backupTimedOut) {
+		if (backupResult.status === "timed_out") {
 			await step.run("handle-backup-timeout", async () => {
 				await markMigrationFailed(
 					serviceId,
@@ -216,28 +209,12 @@ export const migrationWorkflow = inngest.createFunction(
 			});
 			return { status: "failed", reason: "backup_timeout" };
 		}
-
-		const backupStillPending = backupResults.some(
-			(r) => r.status === "pending",
-		);
-		if (backupStillPending) {
-			await step.run("handle-backup-still-pending", async () => {
-				await markMigrationFailed(
-					serviceId,
-					"backup_pending",
-					"Backup did not reach a terminal state",
-				);
-			});
-			return { status: "failed", reason: "backup_pending" };
-		}
-
-		const backupFailure = backupResults.find((r) => r.status === "failed");
-		if (backupFailure) {
+		if (backupResult.status === "failed") {
 			await step.run("handle-backup-failure", async () => {
 				await markMigrationFailed(
 					serviceId,
 					"backup_failed",
-					backupFailure.error || "Backup failed",
+					backupResult.error || "Backup failed",
 				);
 			});
 			return { status: "failed", reason: "backup_failed" };
@@ -268,22 +245,27 @@ export const migrationWorkflow = inngest.createFunction(
 			if (restorable.length !== backupIds.length) return false;
 
 			for (const backup of restorable) {
-				await enqueueWork(targetServerId, "restore_volume", {
-					backupId: backup.id,
-					serviceId,
-					volumeName: backup.volumeName,
-					storagePath: backup.storagePath,
-					expectedChecksum: backup.checksum,
-					isMigrationRestore: true,
-					storageConfig: {
-						provider: storageConfig.provider,
-						bucket: storageConfig.bucket,
-						region: storageConfig.region,
-						endpoint: storageConfig.endpoint,
-						accessKey: storageConfig.accessKey,
-						secretKey: storageConfig.secretKey,
+				await enqueueWork(
+					targetServerId,
+					"restore_volume",
+					{
+						backupId: backup.id,
+						serviceId,
+						volumeName: backup.volumeName,
+						storagePath: backup.storagePath,
+						expectedChecksum: backup.checksum,
+						isMigrationRestore: true,
+						storageConfig: {
+							provider: storageConfig.provider,
+							bucket: storageConfig.bucket,
+							region: storageConfig.region,
+							endpoint: storageConfig.endpoint,
+							accessKey: storageConfig.accessKey,
+							secretKey: storageConfig.secretKey,
+						},
 					},
-				});
+					{ id: restoreWorkId(backup.id) },
+				);
 			}
 			return true;
 		});
@@ -298,20 +280,23 @@ export const migrationWorkflow = inngest.createFunction(
 			return { status: "failed", reason: "backup_incomplete" };
 		}
 
-		const restoreResults = await Promise.all(
-			backupIds.map((backupId) =>
-				group.parallel(() =>
-					step.waitForEvent(`wait-restore-${backupId}`, {
-						event: inngestEvents.migrationRestoreFinished,
-						timeout: "30m",
-						if: `async.data.backupId == "${backupId}" && async.data.serviceId == "${serviceId}"`,
-					}),
-				),
-			),
+		const restoreResult = await waitForTransfers(
+			"restores",
+			backupIds.length,
+			() =>
+				db
+					.select({
+						status: workQueue.status,
+						error: volumeBackups.errorMessage,
+					})
+					.from(volumeBackups)
+					.innerJoin(
+						workQueue,
+						eq(workQueue.id, sql`${restoreWorkId("")} || ${volumeBackups.id}`),
+					)
+					.where(inArray(volumeBackups.id, backupIds)),
 		);
-
-		const restoreTimedOut = restoreResults.some((r) => r === null);
-		if (restoreTimedOut) {
+		if (restoreResult.status === "timed_out") {
 			await step.run("handle-restore-timeout", async () => {
 				await markMigrationFailed(
 					serviceId,
@@ -321,16 +306,12 @@ export const migrationWorkflow = inngest.createFunction(
 			});
 			return { status: "failed", reason: "restore_timeout" };
 		}
-
-		const restoreFailure = restoreResults.find(
-			(r) => r?.data.status === "failed",
-		);
-		if (restoreFailure) {
+		if (restoreResult.status === "failed") {
 			await step.run("handle-restore-failure", async () => {
 				await markMigrationFailed(
 					serviceId,
 					"restore_failed",
-					restoreFailure.data.error || "Restore failed",
+					restoreResult.error || "Restore failed",
 				);
 			});
 			return { status: "failed", reason: "restore_failed" };
