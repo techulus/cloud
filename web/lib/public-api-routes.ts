@@ -783,7 +783,7 @@ export async function getRolloutLogs(
 		return internalError(error, "resolve rollout logs scope");
 	}
 	if (!isLoggingEnabled()) {
-		return Response.json({ provider: "disabled", logs: [] });
+		return Response.json({ provider: "disabled", logs: [], hasMore: false });
 	}
 	try {
 		const url = new URL(request.url);
@@ -797,6 +797,7 @@ export async function getRolloutLogs(
 				message: log._msg,
 				timestamp: log._time,
 			})),
+			hasMore: result.hasMore,
 		});
 	} catch (error) {
 		if (error instanceof RangeError) return invalidLogQuery(error);

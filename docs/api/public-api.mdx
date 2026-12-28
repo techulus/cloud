@@ -348,7 +348,7 @@ When logging is not configured, the response uses `provider: "disabled"` with an
 
 ### Rollout logs
 
-Rollout logs accept `q` and `limit`. Their response includes bounded stage messages for the contained rollout.
+Rollout logs accept `q` and `limit`. Their response includes the latest stage messages for the contained rollout, oldest first. `hasMore` is `true` when earlier messages were left out.
 
 ## Metrics
 

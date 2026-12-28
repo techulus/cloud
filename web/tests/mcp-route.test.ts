@@ -158,6 +158,23 @@ describe("MCP endpoint", () => {
 		);
 	});
 
+	it("only explains write tools to connections that have them", async () => {
+		const initialize = async () =>
+			(
+				await rpc("initialize", {
+					protocolVersion: "2025-06-18",
+					capabilities: {},
+					clientInfo: { name: "test", version: "1.0.0" },
+				})
+			).instructions as string;
+		expect(await initialize()).toContain("plan_service_configuration");
+
+		useKey({ readOnly: true });
+		const instructions = await initialize();
+		expect(instructions).toContain("read-only");
+		for (const tool of WRITE_TOOLS) expect(instructions).not.toContain(tool);
+	});
+
 	it("treats a read-only key as a reader across the API", async () => {
 		useKey({ creationSource: "dashboard", readOnly: true });
 		mocks.getUserRole.mockResolvedValue("admin");
@@ -175,7 +192,8 @@ describe("MCP endpoint", () => {
 		}
 	});
 
-	it("returns the API response as the tool result", async () => {
+	it("returns the API response without terminal colors", async () => {
+		useService({ ...currentService, name: "\u001b[32mweb\u001b[0m" });
 		const result = await rpc("tools/call", {
 			name: "get_service",
 			arguments: { serviceId: "service-1" },
