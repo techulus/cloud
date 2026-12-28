@@ -367,6 +367,7 @@ export async function advanceOffload(
 	const next = [...moves];
 	for (const [index, move] of next.entries()) {
 		if (move.kind !== "stateful" && isOffloadMovePending(move)) {
+			// react-doctor-disable-next-line react-doctor/async-await-in-loop -- each call only queues or checks a rollout, so running them in turn limits database load
 			next[index] = await advance(move, advanceStatelessMove);
 		}
 	}
