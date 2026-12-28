@@ -4,6 +4,7 @@ import { KeyRound, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { LocalDate } from "@/components/core/local-date";
+import { CreateApiKeyDialog } from "@/components/settings/create-api-key-dialog";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -24,7 +25,9 @@ import {
 	EmptyTitle,
 } from "@/components/ui/empty";
 import { Item, ItemContent, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { authClient } from "@/lib/auth-client";
 import { getTimestamp } from "@/lib/date";
 
@@ -59,6 +62,13 @@ type ApiKeyClient = {
 			data: ApiKeyListResponse | null;
 			error: { message?: string; error_description?: string } | null;
 		}>;
+		update: (body: {
+			keyId: string;
+			metadata: Record<string, unknown>;
+		}) => Promise<{
+			data: { id: string } | null;
+			error: { message?: string; error_description?: string } | null;
+		}>;
 		delete: (body: { keyId: string }) => Promise<{
 			data: { success: boolean } | null;
 			error: { message?: string; error_description?: string } | null;
@@ -80,6 +90,7 @@ export function ApiKeySettings() {
 	const [isLoading, setIsLoading] = useState(true);
 	const [isRefreshing, setIsRefreshing] = useState(false);
 	const [revokingId, setRevokingId] = useState<string | null>(null);
+	const [updatingId, setUpdatingId] = useState<string | null>(null);
 
 	const sortedApiKeys = useMemo(
 		() =>
@@ -124,6 +135,37 @@ export function ApiKeySettings() {
 		void loadApiKeys();
 	}, [loadApiKeys]);
 
+	async function handleReadOnlyChange(apiKey: ApiKeyRecord, readOnly: boolean) {
+		const metadata = { ...apiKey.metadata, readOnly };
+		setUpdatingId(apiKey.id);
+		try {
+			const response = await apiKeysClient.apiKey.update({
+				keyId: apiKey.id,
+				metadata,
+			});
+			if (response.error || !response.data) {
+				throw new Error(
+					getErrorMessage(response.error, "Failed to update API key"),
+				);
+			}
+
+			setApiKeys((current) =>
+				current.map((key) =>
+					key.id === apiKey.id ? { ...key, metadata } : key,
+				),
+			);
+			toast.success(
+				readOnly ? "API key is now read-only" : "API key can now make changes",
+			);
+		} catch (error) {
+			toast.error(
+				error instanceof Error ? error.message : "Failed to update API key",
+			);
+		} finally {
+			setUpdatingId(null);
+		}
+	}
+
 	async function handleRevoke(apiKey: ApiKeyRecord) {
 		setRevokingId(apiKey.id);
 		try {
@@ -155,8 +197,8 @@ export function ApiKeySettings() {
 					<ItemContent>
 						<ItemTitle>API Keys</ItemTitle>
 						<p className="text-sm text-muted-foreground">
-							Manage keys created by CLI logins. Run <code>tc auth login</code>{" "}
-							to create a new CLI session.
+							Connect the CLI, MCP clients and scripts to your account.
+							Read-only keys cannot change or deploy anything.
 						</p>
 					</ItemContent>
 				</Item>
@@ -164,29 +206,32 @@ export function ApiKeySettings() {
 				<div className="p-4 space-y-5">
 					<div className="flex items-center justify-between gap-3">
 						<div>
-							<p className="text-sm font-medium">CLI keys</p>
+							<p className="text-sm font-medium">Your keys</p>
 							<p className="text-xs text-muted-foreground">
 								{apiKeys.length} key{apiKeys.length === 1 ? "" : "s"} on this
 								account
 							</p>
 						</div>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={() => {
-								setIsRefreshing(true);
-								void loadApiKeys();
-							}}
-							disabled={isRefreshing || isLoading}
-						>
-							{isRefreshing ? (
-								<Spinner className="size-4" />
-							) : (
-								<RefreshCw className="size-4" />
-							)}
-							Refresh
-						</Button>
+						<div className="flex items-center gap-2">
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								onClick={() => {
+									setIsRefreshing(true);
+									void loadApiKeys();
+								}}
+								disabled={isRefreshing || isLoading}
+							>
+								{isRefreshing ? (
+									<Spinner className="size-4" />
+								) : (
+									<RefreshCw className="size-4" />
+								)}
+								Refresh
+							</Button>
+							<CreateApiKeyDialog onCreated={loadApiKeys} />
+						</div>
 					</div>
 
 					{isLoading ? (
@@ -200,7 +245,8 @@ export function ApiKeySettings() {
 							</EmptyMedia>
 							<EmptyTitle>No API keys</EmptyTitle>
 							<EmptyDescription>
-								Run <code>tc auth login</code> from the CLI to create one.
+								Create a key here, or run <code>tc auth login</code> from the
+								CLI.
 							</EmptyDescription>
 						</Empty>
 					) : (
@@ -222,7 +268,7 @@ export function ApiKeySettings() {
 								return (
 									<div
 										key={apiKey.id}
-										className={`grid gap-3 p-4 md:grid-cols-[1.4fr_1fr_1fr_auto] md:items-center ${
+										className={`grid gap-3 p-4 md:grid-cols-[1.4fr_1fr_1fr_auto_auto] md:items-center ${
 											index > 0 ? "border-t" : ""
 										}`}
 									>
@@ -260,6 +306,19 @@ export function ApiKeySettings() {
 												/>
 											</p>
 										</div>
+										<div className="flex items-center gap-2">
+											<Switch
+												id={`read-only-${apiKey.id}`}
+												checked={apiKey.metadata?.readOnly === true}
+												disabled={updatingId === apiKey.id}
+												onCheckedChange={(checked) =>
+													void handleReadOnlyChange(apiKey, checked)
+												}
+											/>
+											<Label htmlFor={`read-only-${apiKey.id}`}>
+												Read-only
+											</Label>
+										</div>
 										<AlertDialog>
 											<AlertDialogTrigger
 												render={<Button variant="destructive" size="sm" />}
@@ -273,7 +332,7 @@ export function ApiKeySettings() {
 														Revoke {apiKey.name ?? "this API key"}?
 													</AlertDialogTitle>
 													<AlertDialogDescription>
-														Any script or CLI using this key will stop working
+														Anything using this key will stop working
 														immediately. This cannot be undone.
 													</AlertDialogDescription>
 												</AlertDialogHeader>

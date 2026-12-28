@@ -71,7 +71,8 @@
           {
             "group": "API",
             "pages": [
-              "api/public-api"
+              "api/public-api",
+              "api/mcp"
             ]
           }
         ]

@@ -1,0 +1,71 @@
+---
+title: "MCP server"
+description: "Let AI agents inspect, configure, and deploy your services."
+---
+
+Every Techulus Cloud installation includes a [Model Context Protocol](https://modelcontextprotocol.io) server at `/mcp`. It uses the streamable HTTP transport.
+
+## Connect a client
+
+<Steps>
+  <Step title="Create an API key">
+    Go to **Settings**, open **API Keys**, and click **Create key**. Copy the key when it appears, because it is only shown once.
+
+    New keys are read-only. Turn off **Read-only** if the agent should change configuration or deploy.
+  </Step>
+  <Step title="Add the server to your client">
+    For Claude Code:
+
+    ```bash
+    claude mcp add --transport http techulus https://cloud.example.com/mcp \
+      --header "X-API-Key: tcl_..."
+    ```
+
+    For other clients, use the URL `https://cloud.example.com/mcp` and send the key in the `X-API-Key` header.
+  </Step>
+</Steps>
+
+Clients must support custom request headers. OAuth sign-in is not available.
+
+## Read-only keys
+
+A key acts as you, with your role. A read-only key acts as a `reader` instead, so it cannot plan or apply configuration, deploy, or abort a rollout. This applies to the whole [public API](/api/public-api), including the `tc` CLI, not only MCP.
+
+Use the **Read-only** switch next to a key to change it at any time. The change applies from the next request. Reconnect your MCP client to refresh its tool list.
+
+<Warning>
+  Logs and request paths can contain text written by anyone who can reach your service. Prefer read-only keys for agents that only investigate problems.
+</Warning>
+
+## Tools
+
+All keys can use these tools:
+
+| Tool | Purpose |
+| --- | --- |
+| `list_projects`, `list_environments`, `list_services` | Find a service |
+| `get_service` | Read the editable configuration |
+| `get_service_configuration` | Compare current and deployed configuration |
+| `get_service_status` | Read the latest build, rollout, deployments, and cron results |
+| `query_service_logs`, `query_service_requests` | Search container and HTTP request logs |
+| `get_service_metrics` | Summarize traffic, response times, CPU, and memory |
+| `list_rollouts`, `get_rollout`, `get_rollout_logs` | Inspect rollouts |
+| `list_builds` | List GitHub builds |
+| `list_revisions` | List configuration changes |
+
+Keys with write access that belong to a `developer` or `admin` can also use these tools:
+
+| Tool | Purpose |
+| --- | --- |
+| `plan_service_configuration` | Preview configuration changes without saving them |
+| `apply_service_configuration` | Save the planned changes |
+| `deploy_service` | Start a rollout or GitHub build |
+| `abort_rollout` | Stop every queued or running rollout of a service |
+
+Applying a plan fails if the service changed after the plan was created. Deploying fails if the saved configuration is not the version the agent names. The version does not cover secrets or volumes. Applying does not deploy, but cron changes take effect immediately. The [configuration limits](/api/public-api#configuration) of the public API apply.
+
+The tools cannot create or delete resources, or read or change secrets. Aborting removes the containers that the rollout started. Traffic returns to the previous containers if they are still draining. A running GitHub build is not cancelled.
+
+## Rate limits
+
+Each key allows 10,000 verifications per day, shared with other API use. Most tool calls use two. Planning or applying configuration uses three.

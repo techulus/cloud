@@ -28,6 +28,7 @@ type ResolvedBuildInput = {
 	actor: ServiceRevisionActor;
 	expectedRepository?: string;
 	expectedBranch?: string;
+	expectedVersion?: string;
 	gitRef?: string;
 	githubDeploymentId?: number;
 	idempotencyKey?: string;
@@ -128,6 +129,7 @@ async function queueResolvedBuild(
 		commitSha,
 		expectedRepository,
 		expectedBranch,
+		expectedVersion: input.expectedVersion,
 		actor: input.actor,
 	});
 
@@ -191,6 +193,7 @@ export async function triggerBuildInternal(
 	serviceId: string,
 	trigger: "manual" | "scheduled",
 	actor: ServiceRevisionActor,
+	expectedVersion?: string,
 ) {
 	const sourceContext = await getGitHubBuildSource(serviceId);
 	if (
@@ -232,6 +235,7 @@ export async function triggerBuildInternal(
 			actor,
 			expectedRepository: source.repository,
 			expectedBranch: source.branch,
+			expectedVersion,
 		},
 		sourceContext,
 	);

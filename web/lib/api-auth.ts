@@ -13,6 +13,8 @@ import { reportServerError } from "@/lib/server-errors";
 type AuthenticatedIdentity = {
 	user: { id: string; name: string; email: string };
 	session: { id: string; expiresAt: Date };
+	/** Set on API keys that act as a reader whatever their owner's role. */
+	readOnly?: boolean;
 };
 
 type SessionResult =
@@ -155,6 +157,7 @@ export async function requireApiKeySession(request: Request) {
 						verification.key.expiresAt ??
 						new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
 				},
+				readOnly: verification.key.metadata?.readOnly === true,
 			},
 		};
 	} catch (error) {
@@ -207,6 +210,19 @@ async function requireSessionRole(
 				{ status: 500 },
 			),
 		};
+	}
+
+	if (role && sessionResult.session.readOnly) {
+		if (hasAnyRole(role, allowedRoles) && !allowedRoles.includes("reader")) {
+			return {
+				ok: false as const,
+				response: Response.json(
+					{ message: "This API key is read-only", code: "API_KEY_READ_ONLY" },
+					{ status: 403 },
+				),
+			};
+		}
+		role = "reader";
 	}
 
 	if (!role || !hasAnyRole(role, allowedRoles)) {
