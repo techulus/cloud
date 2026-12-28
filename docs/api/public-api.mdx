@@ -7,7 +7,7 @@ The public API is available under `/api/v1`. The `tc` CLI uses this API directly
 
 ## Authentication
 
-Send your CLI API key in the `X-API-Key` header on every resource request:
+Send your API key in the `X-API-Key` header on every resource request:
 
 ```bash
 curl https://cloud.example.com/api/v1/me \
@@ -16,7 +16,7 @@ curl https://cloud.example.com/api/v1/me \
 
 Browser cookies and bearer tokens cannot access resource endpoints. A bearer token or browser session can only create an API key with `POST /api/v1/api-keys`. An API key cannot create another API key.
 
-`tc auth login` completes the device flow, creates an API key, and stores it locally. `tc auth logout` only removes the local credentials.
+Create a key under **Settings** → **API Keys**, or with the CLI. `tc auth login` completes the device flow, creates an API key, and stores it locally. `tc auth logout` only removes the local credentials.
 
 ### Create an API key
 
@@ -52,6 +52,8 @@ Roles are global for the current Techulus Cloud installation. There are no proje
 
 - `reader`, `developer`, and `admin` can read resources.
 - `developer` and `admin` can change configuration and deploy services.
+
+A read-only key acts as a `reader`, whatever its owner's role. Writes return `403 API_KEY_READ_ONLY`. Set this with the **Read-only** switch in **Settings** → **API Keys**, or by sending `"readOnly": true` in `metadata` when you create the key.
 
 Service operations use the globally unique service ID:
 

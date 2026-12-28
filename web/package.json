@@ -24,6 +24,7 @@
 		"@base-ui/react": "^1.0.0",
 		"@better-auth/api-key": "1.6.23",
 		"@bprogress/next": "^3.2.12",
+		"@modelcontextprotocol/server": "2.6.0",
 		"@react-email/components": "^1.0.4",
 		"@react-email/render": "^2.0.2",
 		"@sentry/nextjs": "^10.68.0",
