@@ -3,7 +3,7 @@ title: "MCP server"
 description: "Let AI agents inspect, configure, and deploy your services."
 ---
 
-Every Techulus Cloud installation includes a [Model Context Protocol](https://modelcontextprotocol.io) server at `/api/mcp`. It uses the streamable HTTP transport.
+Every Techulus Cloud installation includes a [Model Context Protocol](https://modelcontextprotocol.io) server at `/mcp`. It uses the streamable HTTP transport.
 
 ## Connect a client
 
@@ -17,11 +17,11 @@ Every Techulus Cloud installation includes a [Model Context Protocol](https://mo
     For Claude Code:
 
     ```bash
-    claude mcp add --transport http techulus https://cloud.example.com/api/mcp \
+    claude mcp add --transport http techulus https://cloud.example.com/mcp \
       --header "X-API-Key: tcl_..."
     ```
 
-    For other clients, use the URL `https://cloud.example.com/api/mcp` and send the key in the `X-API-Key` header.
+    For other clients, use the URL `https://cloud.example.com/mcp` and send the key in the `X-API-Key` header.
   </Step>
 </Steps>
 

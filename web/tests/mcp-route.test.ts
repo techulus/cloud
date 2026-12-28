@@ -36,7 +36,7 @@ vi.mock("@/lib/public-api-routes", async (importOriginal) => ({
 	putConfigurationRoute: mocks.apply,
 }));
 
-import { POST } from "@/app/api/mcp/route";
+import { POST } from "@/app/mcp/route";
 import { requireApiKeyDeveloperRole } from "@/lib/api-auth";
 import { replaceConfigurationSchema } from "@/lib/public-api";
 
@@ -74,7 +74,7 @@ function mcpRequest(
 	params: Record<string, unknown> = {},
 	headers: Record<string, string> = { "x-api-key": "tcl_secret" },
 ) {
-	return new Request("https://cloud.test/api/mcp", {
+	return new Request("https://cloud.test/mcp", {
 		method: "POST",
 		headers: {
 			accept: "application/json, text/event-stream",
