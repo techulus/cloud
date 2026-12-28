@@ -131,4 +131,7 @@ Each service that can't move shows the reason, and the remaining services still 
 - Proxy agents report sleep and wake transitions through normal status reports.
 - You can't cancel a whole move at once, and the destination's capacity isn't checked. Cancelling a stateful service's migration from its service page can leave it stopped.
 - Data written inside a container without a volume is not moved to the destination.
-- If a stateful move fails partway, the service can stay stopped until you recover it manually.
+- If a stateful move fails partway, the service can stay stopped until you recover it manually. **Move services** doesn't retry it. If the migration failed before the service was deployed on the destination, recover it on the original server:
+  1. Click **Cancel** on the failed migration.
+  2. Turn maintenance mode off.
+  3. Redeploy on the original server.
