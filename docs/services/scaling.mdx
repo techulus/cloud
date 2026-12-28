@@ -85,6 +85,29 @@ Pinning does not provide high availability. Volume data is not replicated across
 
 You can also manually lock any service to a specific server by setting the locked server. This is useful for workloads that need to run on a particular machine.
 
+## Maintenance mode
+
+Put a server into maintenance mode before you service or retire it. Turn on the **Maintenance mode** switch in the server's **Settings** tab and confirm the dialog. Servers in maintenance show a **Maintenance** badge.
+
+While a server is in maintenance:
+
+- Automatic placement, rebalancing, builds and default server selection for new services skip it.
+- Deployments that place replicas on it fail with `Server <name> is in maintenance mode`, and the replica picker disables it.
+- The scheduler moves automatic-placement services off it.
+- Manually placed services keep running, but redeploying them fails until you move them.
+
+### Moving services
+
+When you turn on maintenance mode, the dialog lists the server's services. Choose a destination in **Move services to**, or **Leave them on this server**. For a server already in maintenance, click **Move services**. Services stay on the destination after maintenance ends.
+
+| Service | How it moves |
+| --- | --- |
+| Manual placement, stateless | Rolling redeploy of the currently deployed revision on the destination. Pending configuration changes are not deployed. |
+| Stateful | Volume migration, one service at a time. The service is offline during the move, requires [backup storage](/infrastructure/backups), and its pending configuration changes go live. |
+| Automatic placement | Moved by the scheduler. |
+
+The destination must be online, have WireGuard configured and be out of maintenance. Serverless services need a proxy server as the destination. GitHub-built services can only move to a server whose CPU architecture their image was built for. Stateful services must be running and healthy. Each service that can't move shows the reason, and the remaining services still move.
+
 ## Limitations
 
 - Stateful services are limited to 1 replica.
@@ -95,3 +118,6 @@ You can also manually lock any service to a specific server by setting the locke
 - Sleep and wake are proxy-local; serverless replicas must be placed on proxy nodes.
 - Serverless traffic must be routed only to proxy nodes that own a local proxy replica for that service.
 - Proxy agents report sleep and wake transitions through normal status reports.
+- Moving services off a server in maintenance can't be cancelled partway and doesn't check the destination's capacity.
+- Data written inside a container without a volume is not moved to the destination.
+- If a stateful move fails partway, the service can stay stopped until you recover it manually.
