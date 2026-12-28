@@ -74,19 +74,23 @@ export async function abortActiveRollouts(serviceId: string) {
 		return rolloutIds;
 	});
 
-	for (const rolloutId of activeRolloutIds) {
-		try {
-			await inngest.send(inngestEvents.rolloutCancelled.create({ rolloutId }));
-		} catch (error) {
-			reportServerError(error, "rollout.cancellation.dispatch", {
-				tags: { rolloutId, serviceId },
-			});
-			console.error(
-				`[rollout:${rolloutId}] failed to send cancellation:`,
-				error,
-			);
-		}
-	}
+	await Promise.all(
+		activeRolloutIds.map(async (rolloutId) => {
+			try {
+				await inngest.send(
+					inngestEvents.rolloutCancelled.create({ rolloutId }),
+				);
+			} catch (error) {
+				reportServerError(error, "rollout.cancellation.dispatch", {
+					tags: { rolloutId, serviceId },
+				});
+				console.error(
+					`[rollout:${rolloutId}] failed to send cancellation:`,
+					error,
+				);
+			}
+		}),
+	);
 
 	return activeRolloutIds;
 }
