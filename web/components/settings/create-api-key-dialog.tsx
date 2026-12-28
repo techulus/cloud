@@ -24,12 +24,12 @@ export function CreateApiKeyDialog({
 	const [isOpen, setIsOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [readOnly, setReadOnly] = useState(true);
-	const [isCreating, setIsCreating] = useState(false);
+	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [createdKey, setCreatedKey] = useState<string | null>(null);
 
 	function handleOpenChange(open: boolean) {
 		// The key is only shown once, so do not lose it to an early close.
-		if (isCreating) return;
+		if (isSubmitting) return;
 		setIsOpen(open);
 		if (open) {
 			setName("");
@@ -40,9 +40,9 @@ export function CreateApiKeyDialog({
 
 	async function handleSubmit(event: FormEvent) {
 		event.preventDefault();
-		if (isCreating) return;
-		setIsCreating(true);
+		if (isSubmitting) return;
 		try {
+			setIsSubmitting(true);
 			const response = await fetch("/api/v1/api-keys", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
@@ -65,7 +65,7 @@ export function CreateApiKeyDialog({
 				error instanceof Error ? error.message : "Failed to create API key",
 			);
 		} finally {
-			setIsCreating(false);
+			setIsSubmitting(false);
 		}
 	}
 
@@ -158,8 +158,8 @@ export function CreateApiKeyDialog({
 								>
 									Cancel
 								</Button>
-								<Button type="submit" disabled={isCreating || !name.trim()}>
-									{isCreating ? "Creating..." : "Create"}
+								<Button type="submit" disabled={isSubmitting || !name.trim()}>
+									{isSubmitting ? "Creating..." : "Create"}
 								</Button>
 							</div>
 						</form>

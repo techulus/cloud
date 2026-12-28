@@ -6,9 +6,8 @@ import { requireApiKeyRole } from "@/lib/api-auth";
 import { createTechulusMcpServer } from "@/lib/mcp/server";
 
 async function handleMcpRequest(request: Request) {
-	const appUrl = process.env.APP_URL ?? "";
-	const { hostname } = new URL(URL.canParse(appUrl) ? appUrl : request.url);
-	const rejected = originValidationResponse(request, [hostname]);
+	const appUrl = URL.parse(process.env.APP_URL || request.url);
+	const rejected = originValidationResponse(request, [appUrl?.hostname ?? ""]);
 	if (rejected) return rejected;
 
 	const auth = await requireApiKeyRole(request, [
