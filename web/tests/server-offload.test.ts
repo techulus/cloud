@@ -25,6 +25,9 @@ vi.mock("@/db/queries", () => ({ getBackupStorageConfig: vi.fn() }));
 vi.mock("@/lib/migrations", () => ({
 	startMigrationInternal: mocks.startMigrationInternal,
 }));
+vi.mock("@/lib/service-revision-changes", () => ({
+	parseServiceRevisionSpec: (specification: unknown) => specification,
+}));
 vi.mock("@/lib/rollout-enqueue", () => ({ sendRolloutCreated: vi.fn() }));
 vi.mock("@/lib/service-revisions", () => ({
 	queueServicePlacementMove: mocks.queueServicePlacementMove,
@@ -63,6 +66,7 @@ describe("getOffloadBlocker", () => {
 				source: { type: sourceType },
 			} as ServiceRevisionSpec,
 			migrationStatus: null,
+			isReady: true,
 			hasBackupStorage: true,
 			requiresProxy: false,
 			builtArchs: ["amd64"],
@@ -76,6 +80,10 @@ describe("getOffloadBlocker", () => {
 
 	it("blocks a serverless stateful service from a non-proxy server", () => {
 		expect(check({ requiresProxy: true })).toContain("proxy server");
+	});
+
+	it("blocks a stateful service that is asleep or unhealthy", () => {
+		expect(check({ isReady: false })).toContain("running and healthy");
 	});
 
 	it("blocks GitHub images that were not built for the target", () => {
@@ -104,6 +112,30 @@ describe("advanceOffload", () => {
 			"service-1",
 			"source",
 			"target",
+		);
+	});
+
+	it("tracks a stateful move by its own rollout, not other deploys", async () => {
+		const stateful = {
+			id: "db",
+			name: "redis",
+			kind: "stateful" as const,
+			status: "moving" as const,
+		};
+		const unrelated = {
+			status: "failed",
+			specification: { placements: [{ serverId: "source", count: 1 }] },
+		};
+		const own = {
+			status: "completed",
+			specification: { placements: [{ serverId: "target", count: 1 }] },
+		};
+		mocks.queryResults.push([{ migrationStatus: null }], [unrelated, own]);
+		expect((await advanceOffload([stateful], context))[0].status).toBe("done");
+
+		mocks.queryResults.push([{ migrationStatus: null }], [unrelated]);
+		expect((await advanceOffload([stateful], context))[0].error).toContain(
+			"cancelled",
 		);
 	});
 

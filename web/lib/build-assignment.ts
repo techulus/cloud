@@ -8,6 +8,7 @@ import { SETTING_KEYS } from "@/lib/settings-keys";
 type BuildTargetServer = {
 	id: string;
 	status: string;
+	maintenanceMode: boolean;
 	meta: { arch: string };
 };
 
@@ -24,7 +25,12 @@ async function getStatefulBuildTargetServer(
 	}
 
 	const targetServer = await db
-		.select({ id: servers.id, status: servers.status, meta: servers.meta })
+		.select({
+			id: servers.id,
+			status: servers.status,
+			maintenanceMode: servers.maintenanceMode,
+			meta: servers.meta,
+		})
 		.from(servers)
 		.where(eq(servers.id, placements[0].serverId))
 		.then((rows) => rows[0]);
@@ -33,6 +39,9 @@ async function getStatefulBuildTargetServer(
 	}
 	if (targetServer.status !== "online") {
 		throw new Error("Stateful service target server is offline");
+	}
+	if (targetServer.maintenanceMode) {
+		throw new Error("Stateful service target server is in maintenance mode");
 	}
 	if (!targetServer.meta?.arch) {
 		throw new Error("Stateful service target server architecture is unknown");

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { getBackupStorageConfig } from "@/db/queries";
 import {
@@ -9,7 +9,7 @@ import {
 	services,
 } from "@/db/schema";
 import {
-	observedReadyPhases,
+	isObservedReady,
 	runtimeExpectedStates,
 } from "@/lib/deployment-status";
 import { startMigrationInternal } from "@/lib/migrations";
@@ -68,6 +68,7 @@ export async function getOffloadTarget(
 export function getOffloadBlocker(input: {
 	specification: ServiceRevisionSpec;
 	migrationStatus: string | null;
+	isReady: boolean;
 	hasBackupStorage: boolean;
 	requiresProxy: boolean;
 	/** Architectures the deployed image is known to run on. */
@@ -80,6 +81,7 @@ export function getOffloadBlocker(input: {
 		if (specification.volumes.length === 0)
 			return "It has no volumes to migrate";
 		if (!input.hasBackupStorage) return "Backup storage is not configured";
+		if (!input.isReady) return "It must be running and healthy to move";
 	} else if (specification.volumes.length > 0) {
 		return "It has volumes but is not stateful";
 	}
@@ -116,6 +118,8 @@ export async function getOffloadServices(
 				migrationStatus: services.migrationStatus,
 				serverlessEnabled: services.serverlessEnabled,
 				trafficState: deployments.trafficState,
+				observedPhase: deployments.observedPhase,
+				containerId: deployments.containerId,
 				specification: serviceRevisions.specification,
 			})
 			.from(deployments)
@@ -183,6 +187,10 @@ export async function getOffloadServices(
 			blocker: getOffloadBlocker({
 				specification,
 				migrationStatus: row.migrationStatus,
+				isReady:
+					row.trafficState === "active" &&
+					isObservedReady(row.observedPhase) &&
+					row.containerId !== null,
 				hasBackupStorage: Boolean(storageConfig),
 				// A stateful move deploys the current settings, not the deployed ones.
 				requiresProxy: specification.stateful
@@ -300,36 +308,34 @@ async function advanceStatefulMove(
 		);
 	}
 	// The migration clears its status once the target rollout is queued, or when
-	// it is cancelled, so only the rollout and deployment show the real outcome.
+	// it is cancelled, so only the rollout shows the real outcome.
 	if (service.migrationStatus) return move;
 
-	const [rollout, ready] = await Promise.all([
-		db
-			.select({ status: rollouts.status, currentStage: rollouts.currentStage })
-			.from(rollouts)
-			.where(
-				and(
-					eq(rollouts.serviceId, move.id),
-					gte(rollouts.createdAt, context.startedAt),
-				),
-			)
-			.orderBy(desc(rollouts.createdAt), desc(rollouts.id))
-			.limit(1)
-			.then((rows) => rows[0]),
-		db
-			.select({ id: deployments.id })
-			.from(deployments)
-			.where(
-				and(
-					eq(deployments.serviceId, move.id),
-					eq(deployments.serverId, context.targetServerId),
-					eq(deployments.trafficState, "active"),
-					inArray(deployments.observedPhase, observedReadyPhases),
-				),
-			)
-			.limit(1)
-			.then((rows) => rows[0]),
-	]);
+	const candidates = await db
+		.select({
+			status: rollouts.status,
+			currentStage: rollouts.currentStage,
+			specification: serviceRevisions.specification,
+		})
+		.from(rollouts)
+		.innerJoin(
+			serviceRevisions,
+			eq(serviceRevisions.id, rollouts.serviceRevisionId),
+		)
+		.where(
+			and(
+				eq(rollouts.serviceId, move.id),
+				gte(rollouts.createdAt, context.startedAt),
+			),
+		)
+		.orderBy(asc(rollouts.createdAt), asc(rollouts.id));
+	// Other deploys may have run while this move waited; only the migration's
+	// own rollout is the first to place the service on the destination.
+	const rollout = candidates.find(({ specification }) =>
+		parseServiceRevisionSpec(specification).placements.some(
+			({ serverId }) => serverId === context.targetServerId,
+		),
+	);
 	if (!rollout) {
 		throw new Error("Migration was cancelled; the service may be stopped");
 	}
@@ -338,9 +344,9 @@ async function advanceStatefulMove(
 			`Failed to start on the destination (${rollout.currentStage ?? "unknown stage"}); the service may be stopped`,
 		);
 	}
-	return rollout.status === "completed" && ready
-		? { ...move, status: "done" }
-		: move;
+	// A rollout only completes once healthy. The service may sleep or crash after
+	// that, but it has still moved.
+	return rollout.status === "completed" ? { ...move, status: "done" } : move;
 }
 
 /** Stateless moves run together; stateful ones follow one at a time. */
