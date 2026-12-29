@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Settings, User } from "lucide-react";
+import { LogOut, Plug, Settings, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -135,6 +135,13 @@ function DashboardHeader({ email, name }: { email: string; name: string }) {
 							>
 								<Settings className="size-4" />
 								Settings
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								render={<Link href="/dashboard/mcp" />}
+								className="cursor-pointer"
+							>
+								<Plug className="size-4" />
+								MCP
 							</DropdownMenuItem>
 							<DropdownMenuSeparator />
 							<DropdownMenuItem
