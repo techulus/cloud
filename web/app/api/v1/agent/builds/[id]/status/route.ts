@@ -269,10 +269,11 @@ export async function POST(
 		specification.source.authentication.type === "github_app"
 	) {
 		try {
-			const baseUrl = process.env.APP_URL || "https://cloud.techulus.com";
-			const logUrl = revision.previewOfService
-				? `${baseUrl}/dashboard/projects/${revision.projectSlug}/${revision.environmentName}/services/${build.serviceId}/builds/${buildId}`
-				: `${baseUrl}/builds/${buildId}/logs`;
+			const baseUrl = process.env.APP_URL;
+			const serviceUrl = baseUrl
+				? `${baseUrl}/dashboard/projects/${revision.projectSlug}/${revision.environmentName}/services/${build.serviceId}`
+				: undefined;
+			const logUrl = serviceUrl && `${serviceUrl}/builds/${buildId}`;
 			if (revision.previewOfService) {
 				await updatePreviewGitHubStatus({
 					serviceId: build.serviceId,
@@ -288,7 +289,6 @@ export async function POST(
 					logUrl,
 				});
 			} else {
-				const environmentUrl = `${baseUrl}/dashboard/projects/${revision.projectSlug}/${revision.environmentName}/services/${build.serviceId}`;
 				const repository = revisionRepositoryFullName(
 					specification.source.repository,
 				);
@@ -303,7 +303,7 @@ export async function POST(
 						{
 							description: `Build ${update.status}...`,
 							logUrl,
-							environmentUrl,
+							environmentUrl: serviceUrl,
 						},
 					);
 				} else if (update.status === "completed") {
@@ -315,7 +315,7 @@ export async function POST(
 						{
 							description: "Build completed successfully",
 							logUrl,
-							environmentUrl,
+							environmentUrl: serviceUrl,
 						},
 					);
 				} else {
@@ -327,7 +327,7 @@ export async function POST(
 						{
 							description: "Build failed",
 							logUrl,
-							environmentUrl,
+							environmentUrl: serviceUrl,
 						},
 					);
 				}

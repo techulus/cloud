@@ -183,6 +183,7 @@ function pullRequest(
 
 describe("GitHub push webhook", () => {
 	beforeEach(() => {
+		vi.stubEnv("APP_URL", "");
 		mocks.queryResults.length = 0;
 		mocks.db.select.mockClear();
 		mocks.verifyWebhookSignature.mockReset();
@@ -285,8 +286,7 @@ describe("GitHub push webhook", () => {
 			"pending",
 			{
 				description: "Build queued",
-				environmentUrl:
-					"https://cloud.techulus.com/dashboard/projects/cloud/production/services/service-a",
+				environmentUrl: undefined,
 			},
 		);
 	});
