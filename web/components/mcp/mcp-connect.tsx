@@ -36,8 +36,8 @@ url = "${url}"
 http_headers = { "X-API-Key" = "${API_KEY_PLACEHOLDER}" }`,
 		},
 		{
-			id: "cursor",
-			label: "Cursor",
+			id: "grok-build",
+			label: "Grok Build",
 			file: "~/.cursor/mcp.json",
 			snippet: mcpServersJson({ url, headers }),
 		},
