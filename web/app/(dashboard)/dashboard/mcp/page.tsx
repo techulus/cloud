@@ -19,7 +19,7 @@ export default function McpPage() {
 					<p className="text-muted-foreground">
 						Let AI agents inspect, configure, and deploy your services.{" "}
 						<a
-							href="https://docs.techulus.com/api/mcp"
+							href="https://docs.techulus.cloud/api/mcp"
 							target="_blank"
 							rel="noreferrer"
 							className="underline underline-offset-2"
