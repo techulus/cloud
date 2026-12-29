@@ -222,8 +222,10 @@ async function handlePushEvent(payload: PushPayload) {
 
 			let githubDeploymentId: number | undefined;
 			try {
-				const baseUrl = process.env.APP_URL || "https://cloud.techulus.com";
-				const serviceUrl = `${baseUrl}/dashboard/projects/${project.slug}/${environment.name}/services/${service.id}`;
+				const baseUrl = process.env.APP_URL;
+				const serviceUrl = baseUrl
+					? `${baseUrl}/dashboard/projects/${project.slug}/${environment.name}/services/${service.id}`
+					: undefined;
 				githubDeploymentId = await createGitHubDeployment(
 					githubRepo.installationId,
 					repository.full_name,
