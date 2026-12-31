@@ -62,6 +62,14 @@ const pageItems: NavigationItem[] = [
 		href: "/dashboard/settings",
 		keywords: ["global", "configuration", "members"],
 	},
+	{
+		id: "page:mcp",
+		kind: "page",
+		group: "Pages",
+		label: "MCP",
+		href: "/dashboard/mcp",
+		keywords: ["agent", "ai", "api keys"],
+	},
 ];
 
 const environmentPages = [

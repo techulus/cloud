@@ -19,12 +19,13 @@ describe("dashboard navigation catalog", () => {
 			[{ id: "server-1", name: "edge-01" }],
 		);
 
-		expect(items).toHaveLength(20);
+		expect(items).toHaveLength(21);
 		expect(items.map((item) => item.href)).toEqual(
 			expect.arrayContaining([
 				"/dashboard",
 				"/dashboard/notifications",
 				"/dashboard/settings",
+				"/dashboard/mcp",
 				"/dashboard/projects/acme/settings",
 				"/dashboard/projects/acme/production",
 				"/dashboard/projects/acme/production/deleted",

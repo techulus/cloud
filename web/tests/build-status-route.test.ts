@@ -156,6 +156,7 @@ function post(
 
 describe("agent build status transitions", () => {
 	beforeEach(() => {
+		vi.stubEnv("APP_URL", "https://cloud.test");
 		vi.clearAllMocks();
 		mocks.selectResults.length = 0;
 		mocks.updateResults.length = 0;
@@ -240,9 +241,10 @@ describe("agent build status transitions", () => {
 			"in_progress",
 			{
 				description: "Build cloning...",
-				logUrl: "https://cloud.techulus.com/builds/build-amd64/logs",
+				logUrl:
+					"https://cloud.test/dashboard/projects/cloud/production/services/service-1/builds/build-amd64",
 				environmentUrl:
-					"https://cloud.techulus.com/dashboard/projects/cloud/production/services/service-1",
+					"https://cloud.test/dashboard/projects/cloud/production/services/service-1",
 			},
 		);
 	});
@@ -311,9 +313,10 @@ describe("agent build status transitions", () => {
 			"success",
 			{
 				description: "Build completed successfully",
-				logUrl: "https://cloud.techulus.com/builds/build-amd64/logs",
+				logUrl:
+					"https://cloud.test/dashboard/projects/cloud/production/services/service-1/builds/build-amd64",
 				environmentUrl:
-					"https://cloud.techulus.com/dashboard/projects/cloud/production/services/service-1",
+					"https://cloud.test/dashboard/projects/cloud/production/services/service-1",
 			},
 		);
 	});
@@ -363,7 +366,7 @@ describe("agent build status transitions", () => {
 			state: "in_progress",
 			description: "Preview image built; preparing deployment",
 			logUrl:
-				"https://cloud.techulus.com/dashboard/projects/cloud/production/services/service-1/builds/build-amd64",
+				"https://cloud.test/dashboard/projects/cloud/production/services/service-1/builds/build-amd64",
 		});
 		expect(mocks.updateGitHubDeploymentStatus).not.toHaveBeenCalled();
 	});

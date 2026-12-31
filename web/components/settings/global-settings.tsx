@@ -99,7 +99,7 @@ type Props = {
 };
 
 const CONTROL_PLANE_UPGRADE_DOCS_URL =
-	"https://docs.techulus.com/installation#manual-upgrades";
+	"https://docs.techulus.cloud/installation#manual-upgrades";
 
 export function GlobalSettings({
 	servers,
